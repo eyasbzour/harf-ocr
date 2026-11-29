@@ -106,6 +106,10 @@
   });
   let draft = null;
   const busyPages = new Map();  // page id -> its reading's AbortController (stopReading)
+  // pages are read one at a time, in the order asked (a reader on this computer gets no faster with two):
+  // readLine is the reading before the newest; readingNow the page being read; the others in busyPages wait
+  let readLine = Promise.resolve(), readingNow = null;
+  const readNote = new Map();  // page id -> how its last reading went ("Read in 3.4 s"), shown with that page only
 
   // ------------------------------------------------------------------ boot
   // the Windows program checks GitHub for a newer version at start (server/updater.py); a quiet bar offers it
@@ -277,8 +281,9 @@
   // largest/newest first); the funnel beside it, or a double-click on the title, searches that column.
   const DRAFT_COLS = [['name', tx('app.colDocument'), true], ['owner', tx('app.colBy'), true], ['pages', tx('app.colPages'), true], ['updated', tx('app.lastEdited'), false]];
   // kept for this visit only: a filter left on from an earlier day would look like lost drafts
-  const draftFilter = { name: '', owner: '', pages: '' };
-  const matchesFilter = (d) => (!draftFilter.name || searchable(d.name).includes(searchable(draftFilter.name)))
+  const draftFilter = { name: '', owner: '', pages: '', tag: '' };  // tag: a tag clicked under a draft's name
+  const matchesFilter = (d) => (!draftFilter.tag || (d.tags || []).includes(draftFilter.tag))
+    && (!draftFilter.name || searchable(d.name).includes(searchable(draftFilter.name)))
     && (!draftFilter.owner || searchable(d.owner).includes(searchable(draftFilter.owner)))
     && (draftFilter.pages === '' || d.pages === Number(draftFilter.pages));
   const pagesText = (n) => tx('app.pageCount', { n });
@@ -341,7 +346,10 @@
     table.tBodies[0].replaceChildren(...shown.map((d) => el('tr', { class: 'open-row',
       onclick: (e) => { if (!e.target.closest('a, button')) location.hash = '#/d/' + d.id; } },
       el('td', null, el('a', { href: '#/d/' + d.id }, d.name || tx('app.untitled')),
-        el('span', { class: 'sub' }, d.owner ? tx('app.draftOwnerPages', { owner: d.owner, pages: pagesText(d.pages) }) : pagesText(d.pages))),
+        el('span', { class: 'sub' }, d.owner ? tx('app.draftOwnerPages', { owner: d.owner, pages: pagesText(d.pages) }) : pagesText(d.pages)),
+        (d.tags || []).length ? el('span', { class: 'tags' }, ...d.tags.map((t) => el('button', { type: 'button', class: 'tag',
+          'aria-pressed': String(draftFilter.tag === t), title: tx('app.showTagged', { tag: t }),
+          onclick: () => setDraftFilter('tag', draftFilter.tag === t ? '' : t) }, t))) : null),
       el('td', null, d.owner || ''),
       el('td', { class: 'num' }, String(d.pages)),
       el('td', null, fmtTime(d.updated)),
@@ -349,7 +357,7 @@
     $('draftNone').classList.toggle('hidden', shown.length > 0);
     fitDrafts();
 
-    const active = DRAFT_COLS.filter(([k, , s]) => s && draftFilter[k] !== '');
+    const active = DRAFT_COLS.filter(([k, , s]) => s && draftFilter[k] !== '').concat(draftFilter.tag ? [['tag', tx('ui.tags')]] : []);
     $('draftCount').textContent = active.length ? tx('app.shownOfAll', { shown: shown.length, all: draftItems.length }) : String(draftItems.length);
     $('draftFilters').replaceChildren(...active.map(([k, label]) => el('button', { type: 'button', class: 'chip',
       'aria-label': tx('app.clearColumnSearch', { column: label, text: draftFilter[k] }), onclick: () => setDraftFilter(k, '') }, `${label}: ${draftFilter[k]}`, icon('x'))),
@@ -600,6 +608,7 @@
     document.body.classList.add('in-draft');
     $('draftName').value = draft.name || '';
     $('draftDate').value = draft.date || todayISO();
+    $('draftTags').value = (draft.tags || []).join(tx('app.tagSeparator'));
     if (!draft.template && TEMPLATES[0]) draft.template = TEMPLATES[0].id;
     $('templateSel').value = draft.template || '';
     renderPages(); showPage(0);
@@ -634,7 +643,8 @@
     const at = ws.index;
     list.replaceChildren(...draft.pages.map((p, i) => {
       const flags = countFlags(p.blocks);
-      const [stCls, stIcon, stText] = busyPages.has(p.id) ? ['busy', 'circle-notch', tx('app.stateReading')]
+      const [stCls, stIcon, stText] = busyPages.has(p.id) ? (readingNow === p.id ? ['busy', 'circle-notch', tx('app.stateReading')]
+        : ['waiting', 'circle-dashed', tx('app.stateWaiting')])
         : p.blocks ? ['read', 'check-circle', tx('app.stateRead')] : ['', 'circle', tx('app.stateNotRead')];
       return el('li', { class: 'page-item' + (i === at ? ' active' : ''), draggable: 'true', title: p.file || '', tabindex: '0',
           'aria-current': i === at ? 'true' : null, 'aria-label': flags ? tx('app.pageFlaggedSpots', { page: i + 1, state: stText, n: flags })
@@ -921,8 +931,14 @@
     fd.append('langs', $('langsSel').value); fd.append('direction', $('dirSel').value);
     if (key) fd.append('api_key', key);
     const stop = new AbortController();
-    busyPages.set(p.id, stop); renderPages(); updateReadState();
+    busyPages.set(p.id, stop); readNote.delete(p.id);
+    const turn = readLine; let next;
+    readLine = new Promise((r) => { next = r; });
+    renderPages(); updateReadState();
     try {
+      await turn;  // the page asked before this one
+      if (stop.signal.aborted) throw new DOMException('', 'AbortError');
+      readingNow = p.id; renderPages(); updateReadState();
       const r = await api('/api/ocr', { method: 'POST', body: fd, signal: stop.signal });
       // the page was deleted, or another draft opened, while it was read: the reading has nowhere to go
       if (!draft || !draft.pages.includes(p)) { busyPages.delete(p.id); updateReadState(); return false; }
@@ -931,13 +947,22 @@
       p.blocks = clone(r.blocks); p.readWith = engine; p.readImage = p.image; p.readRot = p.rotation || 0; p.docLang = r.lang;
       busyPages.delete(p.id);
       if (p === ws.page) { renderEditor(); fillVersions(); }
-      ws.changed(); renderPages(); updateReadState(tx('app.readInSeconds', { seconds: r.seconds }));
+      readNote.set(p.id, tx('app.readInSeconds', { seconds: r.seconds }));
+      ws.changed(); renderPages(); updateReadState();
       return true;
     } catch (err) {
       busyPages.delete(p.id); renderPages(); updateReadState();
-      if (err.name !== 'AbortError') toast(tx('app.pageError', { page: i + 1, error: err.message }), true);  // else stopped
+      if (err.name !== 'AbortError') toast(tx('app.pageError', { page: draft.pages.indexOf(p) + 1, error: err.message }), true);  // else stopped
       return false;
+    } finally {
+      if (readingNow === p.id) readingNow = null;
+      next();
     }
+  }
+  // what a page being read says: read now, or waiting for the page being read
+  function busyText(p) {
+    const at = draft.pages.findIndex((x) => x.id === readingNow);
+    return p.id === readingNow || at < 0 ? tx('app.readingNow') : tx('app.waitsForPage', { page: at + 1 });
   }
 
   // reading all the unread pages, one after another; stopReading ends the run (a new run number)
@@ -951,6 +976,7 @@
     try {
       for (const i of todo) {
         if (run !== readRun) return false;
+        if (draft.pages[i].blocks || busyPages.has(draft.pages[i].id)) continue;  // read meanwhile, or asked for by hand
         updateReadState(tx('app.readingPage', { page: i + 1 }));
         ok = (await readPage(i, { silent: true })) && ok;
       }
@@ -987,7 +1013,8 @@
     updateStage();
     $('btnRead').disabled = !p || busy;
     $('btnStopRead').classList.toggle('hidden', !busyPages.size && !readingAll);
-    $('readState').textContent = text || (busy ? tx('app.readingNow') : p && p.readWith ? tx('app.readWith', { reader: engineLabel(p.readWith) }) : '');
+    $('readState').textContent = text || (busy ? busyText(p) : p && readNote.get(p.id)
+      || (p && p.readWith ? tx('app.readWith', { reader: engineLabel(p.readWith) }) : ''));
     $('btnReadSheet').classList.toggle('busy', !!busy);  // phones: the reading shows on the toolbar's القراءة
     $('btnReadSheet').classList.toggle('unread', !!p && !busy && !p.blocks);
   }
@@ -1794,6 +1821,8 @@
 
     $('draftName').oninput = () => { draft.name = $('draftName').value; ws.changed(); };
     $('draftDate').onchange = () => { draft.date = $('draftDate').value; ws.changed(); };
+    // tags, apart by commas (Arabic or Latin); drafts.py clean_tags keeps each once
+    $('draftTags').onchange = () => { draft.tags = $('draftTags').value.split(/[,،]/).map((t) => t.trim()).filter(Boolean); ws.changed(); };
     $('templateSel').onchange = () => {
       if ($('templateSel').value === '__add') { $('templateSel').value = draft.template || ''; openTemplateAdd(true); return; }
       draft.template = $('templateSel').value; ws.changed();

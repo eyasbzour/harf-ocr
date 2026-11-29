@@ -21,6 +21,17 @@ import sheet
 from messages import Msg, msg
 
 ID_RE = re.compile(r"^[a-f0-9]{32}$")
+MAX_TAGS, MAX_TAG = 20, 40  # a draft's tags (contracts, invoices): how many, and how long each
+
+
+def clean_tags(tags) -> list[str]:
+    """The tags as kept: text, trimmed, each once, in the order given."""
+    out: list[str] = []
+    for t in tags if isinstance(tags, list) else []:
+        t = str(t).strip()[:MAX_TAG]
+        if t and t not in out:
+            out.append(t)
+    return out[:MAX_TAGS]
 IMG_RE = re.compile(r"^[a-f0-9]{32}\.jpg$")
 MAX_SIDE = 3200
 
@@ -52,7 +63,7 @@ class DraftStore:
         tmp.replace(dd / "draft.json")
 
     def list(self) -> list[dict]:
-        """{id, name, owner, updated, pages} for each draft, the last edited first."""
+        """{id, name, owner, updated, pages, tags} for each draft, the last edited first."""
         items, seen = [], set()
         for f in self.root.glob("*/draft.json"):
             try:
@@ -62,7 +73,8 @@ class DraftStore:
                 if not hit or hit[0] != stamp:
                     d = json.loads(f.read_text(encoding="utf8"))
                     hit = self._summaries[f] = (stamp, {"id": d["id"], "name": d.get("name", ""), "owner": d.get("owner", ""),
-                                                        "updated": d.get("updated", 0), "pages": len(d.get("pages", []))})
+                                                        "updated": d.get("updated", 0), "pages": len(d.get("pages", [])),
+                                                        "tags": d.get("tags") or []})
             except Exception:  # half written or not a draft: left out
                 continue
             seen.add(f)
@@ -91,7 +103,7 @@ class DraftStore:
         if int(body.get("version", 0)) != int(cur.get("version", 0)):
             raise DraftError(409, msg("server.someoneElseEditedDraftOpen"), current=cur)
         d = {**body, "id": cur["id"], "created": cur.get("created"), "updated": time.time(),
-             "version": int(cur.get("version", 0)) + 1}
+             "version": int(cur.get("version", 0)) + 1, "tags": clean_tags(body.get("tags"))}
         self._write(d)
         return {"version": d["version"], "updated": d["updated"]}
 

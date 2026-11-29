@@ -72,3 +72,13 @@ def test_a_photo_with_see_through_parts_lands_on_white_and_no_larger_than_3200(s
     img = Image.open(store.image(d["id"], r["name"]))
     assert img.format == "JPEG" and min(img.getpixel((10, 10))) > 245  # white, not black
     assert refused(store.add_image, d["id"], b"not an image").status == 400
+
+
+def test_tags_are_kept_trimmed_once_each_and_listed(store):
+    d = new(store)
+    store.save(d["id"], {**d, "tags": [" عقود ", "invoices", "عقود", "", 7, "x" * 60]})
+    tags = store.get(d["id"])["tags"]
+    assert tags == ["عقود", "invoices", "7", "x" * 40]
+    assert next(x for x in store.list() if x["id"] == d["id"])["tags"] == tags
+    store.save(d["id"], {**store.get(d["id"]), "tags": "not a list"})
+    assert store.get(d["id"])["tags"] == []

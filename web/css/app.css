@@ -240,6 +240,12 @@ body:has(> .view) > :not(.view) { flex-shrink: 0; }
 .chip:hover { border-color: var(--accent); }
 .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .chip .i { width: .8rem; height: .8rem; }
+/* a draft's tags, under its name in the list: a click shows the drafts with that tag */
+.draft-list .tags { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .3rem; }
+.tag { padding: .05rem .55rem; font: inherit; font-size: var(--fs-xs); color: var(--muted); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 999px; cursor: pointer; }
+.tag:hover, .tag[aria-pressed="true"] { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.tag:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .col-filter { inset-inline-end: auto; width: 16rem; max-width: calc(100% - 1rem); }
 @media (min-width: 900px) {
   .col-filter[data-col=name] .field:not([data-col=name]), .col-filter[data-col=owner] .field:not([data-col=owner]),

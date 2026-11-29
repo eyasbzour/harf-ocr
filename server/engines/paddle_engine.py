@@ -12,7 +12,8 @@ from .direction import ARABIC, LATIN
 from messages import msg
 
 _ocr = None
-_lock = threading.Lock()
+_lock = threading.Lock()  # loading a model
+_reading = threading.Lock()  # one page at a time: a PaddleOCR model can't read two at once, and two share the same CPU
 
 
 def available() -> tuple[bool, str]:
@@ -97,7 +98,8 @@ def run(img, lang: str = "ar") -> list[Line]:
     try:
         ocr = _get(lang)
         arr = np.array(img)[:, :, ::-1]  # RGB -> BGR
-        result = ocr.predict(arr) if hasattr(ocr, "predict") else ocr.ocr(arr)
+        with _reading:
+            result = ocr.predict(arr) if hasattr(ocr, "predict") else ocr.ocr(arr)
     except Exception as e:
         raise EngineError(msg("server.couldntReadPaddleocr", error=e)) from e
     return fragments_to_lines(_fragments(result))
