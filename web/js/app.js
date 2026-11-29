@@ -106,6 +106,10 @@
   });
   let draft = null;
   const busyPages = new Map();  // page id -> its reading's AbortController (stopReading)
+  // pages are read one at a time, in the order asked (a reader on this computer gets no faster with two):
+  // readLine is the reading before the newest; readingNow the page being read; the others in busyPages wait
+  let readLine = Promise.resolve(), readingNow = null;
+  const readNote = new Map();  // page id -> how its last reading went ("Read in 3.4 s"), shown with that page only
 
   // ------------------------------------------------------------------ boot
   // the Windows program checks GitHub for a newer version at start (server/updater.py); a quiet bar offers it
@@ -639,7 +643,8 @@
     const at = ws.index;
     list.replaceChildren(...draft.pages.map((p, i) => {
       const flags = countFlags(p.blocks);
-      const [stCls, stIcon, stText] = busyPages.has(p.id) ? ['busy', 'circle-notch', tx('app.stateReading')]
+      const [stCls, stIcon, stText] = busyPages.has(p.id) ? (readingNow === p.id ? ['busy', 'circle-notch', tx('app.stateReading')]
+        : ['waiting', 'circle-dashed', tx('app.stateWaiting')])
         : p.blocks ? ['read', 'check-circle', tx('app.stateRead')] : ['', 'circle', tx('app.stateNotRead')];
       return el('li', { class: 'page-item' + (i === at ? ' active' : ''), draggable: 'true', title: p.file || '', tabindex: '0',
           'aria-current': i === at ? 'true' : null, 'aria-label': flags ? tx('app.pageFlaggedSpots', { page: i + 1, state: stText, n: flags })
@@ -926,8 +931,14 @@
     fd.append('langs', $('langsSel').value); fd.append('direction', $('dirSel').value);
     if (key) fd.append('api_key', key);
     const stop = new AbortController();
-    busyPages.set(p.id, stop); renderPages(); updateReadState();
+    busyPages.set(p.id, stop); readNote.delete(p.id);
+    const turn = readLine; let next;
+    readLine = new Promise((r) => { next = r; });
+    renderPages(); updateReadState();
     try {
+      await turn;  // the page asked before this one
+      if (stop.signal.aborted) throw new DOMException('', 'AbortError');
+      readingNow = p.id; renderPages(); updateReadState();
       const r = await api('/api/ocr', { method: 'POST', body: fd, signal: stop.signal });
       // the page was deleted, or another draft opened, while it was read: the reading has nowhere to go
       if (!draft || !draft.pages.includes(p)) { busyPages.delete(p.id); updateReadState(); return false; }
@@ -936,13 +947,22 @@
       p.blocks = clone(r.blocks); p.readWith = engine; p.readImage = p.image; p.readRot = p.rotation || 0; p.docLang = r.lang;
       busyPages.delete(p.id);
       if (p === ws.page) { renderEditor(); fillVersions(); }
-      ws.changed(); renderPages(); updateReadState(tx('app.readInSeconds', { seconds: r.seconds }));
+      readNote.set(p.id, tx('app.readInSeconds', { seconds: r.seconds }));
+      ws.changed(); renderPages(); updateReadState();
       return true;
     } catch (err) {
       busyPages.delete(p.id); renderPages(); updateReadState();
-      if (err.name !== 'AbortError') toast(tx('app.pageError', { page: i + 1, error: err.message }), true);  // else stopped
+      if (err.name !== 'AbortError') toast(tx('app.pageError', { page: draft.pages.indexOf(p) + 1, error: err.message }), true);  // else stopped
       return false;
+    } finally {
+      if (readingNow === p.id) readingNow = null;
+      next();
     }
+  }
+  // what a page being read says: read now, or waiting for the page being read
+  function busyText(p) {
+    const at = draft.pages.findIndex((x) => x.id === readingNow);
+    return p.id === readingNow || at < 0 ? tx('app.readingNow') : tx('app.waitsForPage', { page: at + 1 });
   }
 
   // reading all the unread pages, one after another; stopReading ends the run (a new run number)
@@ -956,6 +976,7 @@
     try {
       for (const i of todo) {
         if (run !== readRun) return false;
+        if (draft.pages[i].blocks || busyPages.has(draft.pages[i].id)) continue;  // read meanwhile, or asked for by hand
         updateReadState(tx('app.readingPage', { page: i + 1 }));
         ok = (await readPage(i, { silent: true })) && ok;
       }
@@ -992,7 +1013,8 @@
     updateStage();
     $('btnRead').disabled = !p || busy;
     $('btnStopRead').classList.toggle('hidden', !busyPages.size && !readingAll);
-    $('readState').textContent = text || (busy ? tx('app.readingNow') : p && p.readWith ? tx('app.readWith', { reader: engineLabel(p.readWith) }) : '');
+    $('readState').textContent = text || (busy ? busyText(p) : p && readNote.get(p.id)
+      || (p && p.readWith ? tx('app.readWith', { reader: engineLabel(p.readWith) }) : ''));
     $('btnReadSheet').classList.toggle('busy', !!busy);  // phones: the reading shows on the toolbar's القراءة
     $('btnReadSheet').classList.toggle('unread', !!p && !busy && !p.blocks);
   }

@@ -67,6 +67,7 @@
   "app.couldntSave": "Couldn't save: {error}",
   "app.editConflictHelp": "Someone else edited this draft at the same time. Copy your changes, then open it again.",
   "app.stateReading": "Reading",
+  "app.stateWaiting": "Waiting",
   "app.stateRead": "Read",
   "app.stateNotRead": "Not read",
   "app.pageFlaggedSpots": {
@@ -116,6 +117,7 @@
   "app.allPagesRead": "All pages are read.",
   "app.readingPage": "Reading page {page}…",
   "app.readingNow": "Reading…",
+  "app.waitsForPage": "Waiting for page {page} to finish…",
   "app.readingStopped": "Reading stopped",
   "app.readWith": "Read with {reader}",
   "app.use": "Use",
