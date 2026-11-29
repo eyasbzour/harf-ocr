@@ -277,8 +277,9 @@
   // largest/newest first); the funnel beside it, or a double-click on the title, searches that column.
   const DRAFT_COLS = [['name', tx('app.colDocument'), true], ['owner', tx('app.colBy'), true], ['pages', tx('app.colPages'), true], ['updated', tx('app.lastEdited'), false]];
   // kept for this visit only: a filter left on from an earlier day would look like lost drafts
-  const draftFilter = { name: '', owner: '', pages: '' };
-  const matchesFilter = (d) => (!draftFilter.name || searchable(d.name).includes(searchable(draftFilter.name)))
+  const draftFilter = { name: '', owner: '', pages: '', tag: '' };  // tag: a tag clicked under a draft's name
+  const matchesFilter = (d) => (!draftFilter.tag || (d.tags || []).includes(draftFilter.tag))
+    && (!draftFilter.name || searchable(d.name).includes(searchable(draftFilter.name)))
     && (!draftFilter.owner || searchable(d.owner).includes(searchable(draftFilter.owner)))
     && (draftFilter.pages === '' || d.pages === Number(draftFilter.pages));
   const pagesText = (n) => tx('app.pageCount', { n });
@@ -341,7 +342,10 @@
     table.tBodies[0].replaceChildren(...shown.map((d) => el('tr', { class: 'open-row',
       onclick: (e) => { if (!e.target.closest('a, button')) location.hash = '#/d/' + d.id; } },
       el('td', null, el('a', { href: '#/d/' + d.id }, d.name || tx('app.untitled')),
-        el('span', { class: 'sub' }, d.owner ? tx('app.draftOwnerPages', { owner: d.owner, pages: pagesText(d.pages) }) : pagesText(d.pages))),
+        el('span', { class: 'sub' }, d.owner ? tx('app.draftOwnerPages', { owner: d.owner, pages: pagesText(d.pages) }) : pagesText(d.pages)),
+        (d.tags || []).length ? el('span', { class: 'tags' }, ...d.tags.map((t) => el('button', { type: 'button', class: 'tag',
+          'aria-pressed': String(draftFilter.tag === t), title: tx('app.showTagged', { tag: t }),
+          onclick: () => setDraftFilter('tag', draftFilter.tag === t ? '' : t) }, t))) : null),
       el('td', null, d.owner || ''),
       el('td', { class: 'num' }, String(d.pages)),
       el('td', null, fmtTime(d.updated)),
@@ -349,7 +353,7 @@
     $('draftNone').classList.toggle('hidden', shown.length > 0);
     fitDrafts();
 
-    const active = DRAFT_COLS.filter(([k, , s]) => s && draftFilter[k] !== '');
+    const active = DRAFT_COLS.filter(([k, , s]) => s && draftFilter[k] !== '').concat(draftFilter.tag ? [['tag', tx('ui.tags')]] : []);
     $('draftCount').textContent = active.length ? tx('app.shownOfAll', { shown: shown.length, all: draftItems.length }) : String(draftItems.length);
     $('draftFilters').replaceChildren(...active.map(([k, label]) => el('button', { type: 'button', class: 'chip',
       'aria-label': tx('app.clearColumnSearch', { column: label, text: draftFilter[k] }), onclick: () => setDraftFilter(k, '') }, `${label}: ${draftFilter[k]}`, icon('x'))),
@@ -600,6 +604,7 @@
     document.body.classList.add('in-draft');
     $('draftName').value = draft.name || '';
     $('draftDate').value = draft.date || todayISO();
+    $('draftTags').value = (draft.tags || []).join(tx('app.tagSeparator'));
     if (!draft.template && TEMPLATES[0]) draft.template = TEMPLATES[0].id;
     $('templateSel').value = draft.template || '';
     renderPages(); showPage(0);
@@ -1794,6 +1799,8 @@
 
     $('draftName').oninput = () => { draft.name = $('draftName').value; ws.changed(); };
     $('draftDate').onchange = () => { draft.date = $('draftDate').value; ws.changed(); };
+    // tags, apart by commas (Arabic or Latin); drafts.py clean_tags keeps each once
+    $('draftTags').onchange = () => { draft.tags = $('draftTags').value.split(/[,،]/).map((t) => t.trim()).filter(Boolean); ws.changed(); };
     $('templateSel').onchange = () => {
       if ($('templateSel').value === '__add') { $('templateSel').value = draft.template || ''; openTemplateAdd(true); return; }
       draft.template = $('templateSel').value; ws.changed();
