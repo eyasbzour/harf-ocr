@@ -48,6 +48,28 @@ def find_boxes(img, grids=()) -> list[tuple[float, float, float, float]]:
     return [b for b in found if not any(o is not b and inside(o, b) for o in found)]
 
 
+def unframed(img, boxes):
+    """A copy of the page with the boxes' frames painted white, for the readers: they skip text that touches a line
+    (a number in its box, digits in their cells, the label under a field). Only dark pixels along each frame go, so a
+    label beside a box keeps its letters; nothing moves."""
+    import numpy as np
+    from PIL import Image
+
+    a = np.array(img.convert("RGB"))
+    gray = a.mean(axis=2)
+    H, W = gray.shape
+    t = max(5, round(0.005 * W))  # a frame's stroke, and the photo's wobble around it
+    for x0, y0, x1, y1 in boxes:
+        x0, y0, x1, y1 = (round(v) for v in (x0, y0, x1, y1))
+        for ys, xs in ((slice(y0 - t, y0 + t), slice(x0 - t, x1 + t)), (slice(y1 - t, y1 + t), slice(x0 - t, x1 + t)),
+                       (slice(y0 - t, y1 + t), slice(x0 - t, x0 + t)), (slice(y0 - t, y1 + t), slice(x1 - t, x1 + t))):
+            ys, xs = slice(max(0, ys.start), min(H, ys.stop)), slice(max(0, xs.start), min(W, xs.stop))
+            band = a[ys, xs]
+            band[gray[ys, xs] < 160] = 255
+    out = Image.fromarray(a)
+    return out if img.mode == "RGB" else out.convert(img.mode)
+
+
 def _cluster(values: list[float], tol: float) -> list[float]:
     """Edges closer than tol are one edge (a box and the label under it share theirs, give or take the photo)."""
     out: list[list[float]] = []

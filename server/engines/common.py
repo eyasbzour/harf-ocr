@@ -444,11 +444,15 @@ def lines_to_blocks(lines: list[Line], low_conf: float, tables: list = (), size:
     left = min((ln.x0 for ln in lines), default=0)
     right = max((ln.x1 for ln in lines), default=size[0] if size else 1)
     min_gap = max(3 * h, 0.06 * (right - left))
-    # a new paragraph after a gap of 3/4 of a line; on a page set tighter than that (a screenshot, where the
-    # readers' boxes overlap from line to line), after a gap half a line wider than its usual one
+    # a new paragraph after a gap half a line wider than the page's gap between the lines of a paragraph: a letter
+    # set with loose line spacing (1.5 to 2, common in official letters) has gaps of most of a line inside its
+    # paragraphs, and a screenshot, where the readers' boxes overlap from line to line, almost none. That gap is
+    # the smaller ones' (the lower quarter): on a letter most lines stand alone, so most gaps are between paragraphs.
+    # On a page of single lines only (an invoice's totals) that is a gap between paragraphs too: more than a line
+    # and a fifth is one whatever the page.
     by_top = sorted(lines, key=lambda ln: ln.y0)
-    gaps = [b.y0 - a.y1 for a, b in zip(by_top, by_top[1:])]
-    para_gap = min(0.75 * h, statistics.median(gaps) + 0.5 * h) if gaps else 0.75 * h
+    gaps = sorted(b.y0 - a.y1 for a, b in zip(by_top, by_top[1:]))
+    para_gap = min(gaps[(len(gaps) - 1) // 4] + 0.5 * h, 1.2 * h) if gaps else 0.75 * h
     table_cuts = lineless_tables(lines, h, right - left)
     for ln, cuts in zip(lines, table_cuts):
         if cuts:  # a row of a table printed without lines; rows of one table share the same cuts
