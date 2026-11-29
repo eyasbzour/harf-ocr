@@ -114,7 +114,8 @@ class DraftStore:
 
     def add_image(self, draft_id: str, raw: bytes, fit: bool = False) -> dict:
         """A photo for the draft, as sent: {name, width, height} of the JPEG kept. fit: a sheet photographed on a
-        desk is cut out and flattened (sheet.py), and the photo as taken is kept too, as "original"."""
+        desk is cut out and flattened, and a page taken at an angle or bowing is straightened from its own lines
+        (sheet.py); the photo as taken is kept too, as "original"."""
         dd = self._dir(draft_id)
         if not (dd / "draft.json").exists():
             raise DraftError(404, msg("server.draftNotFound"))
@@ -138,9 +139,12 @@ class DraftStore:
             im.save(dd / "images" / name, "JPEG", quality=90)
             return name
         corners = sheet.find_sheet(img) if fit else None
-        if corners is None:
+        flat = sheet.flatten(img, corners) if corners is not None else img
+        straight = sheet.straighten(flat) if fit else None
+        flat = straight if straight is not None else flat
+        if flat is img:
             return {"name": keep(img), "width": img.width, "height": img.height}
-        original, flat = keep(img), sheet.flatten(img, corners)
+        original = keep(img)
         return {"name": keep(flat), "width": flat.width, "height": flat.height, "original": original}
 
     def image(self, draft_id: str, name: str) -> Path:

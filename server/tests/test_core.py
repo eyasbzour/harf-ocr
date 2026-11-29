@@ -414,3 +414,29 @@ def test_a_title_centred_on_the_page_is_centred_beside_a_table_whose_cells_stop_
         y = 60 + 45 * k
         lines.append(Line([w("أ", 950, 1100, y), w("ب", 650, 800, y), w("ج", 250, 350, y)], 250, y, 1100, y + 30))
     assert lines_to_blocks(lines, 65, (), (1200, 600))[0]["align"] == "center"
+
+
+def test_a_page_photographed_at_an_angle_and_bowing_is_straightened_and_a_square_one_left_alone():
+    import cv2
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    import sheet
+
+    page = Image.new("RGB", (1200, 1600), "white")
+    d = ImageDraw.Draw(page)
+    for k in range(14):  # text lines as dark bands with gaps, a table-like frame around the middle ones
+        y = 150 + 80 * k
+        for x in range(150, 1050, 60):
+            d.rectangle((x, y, x + 45, y + 22), fill="black")
+    d.rectangle((140, 140, 1060, 1260), outline="black", width=4)
+    assert sheet.straighten(page) is None
+
+    a = np.asarray(page)
+    yy, xx = np.mgrid[0:1600, 0:1200].astype(np.float32)
+    bowed = cv2.remap(a, xx, yy - 30 * np.sin(np.pi * xx / 1200), cv2.INTER_LINEAR, borderValue=(255, 255, 255))
+    quad = np.float32([[120, 60], [1080, 60], [1200, 1600], [0, 1600]])  # the far (top) edge narrower
+    m = cv2.getPerspectiveTransform(np.float32([[0, 0], [1200, 0], [1200, 1600], [0, 1600]]), quad)
+    photo = Image.fromarray(cv2.warpPerspective(bowed, m, (1200, 1600), borderValue=(255, 255, 255)))
+    out = sheet.straighten(photo)
+    assert out is not None and sheet.straighten(out) is None  # straight enough that a second pass leaves it
