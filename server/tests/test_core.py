@@ -380,3 +380,37 @@ def test_a_sheet_on_a_desk_is_found_and_a_scan_is_left_alone():
     flat = flatten(Image.fromarray(desk), found)
     assert flat.height > flat.width  # upright, as the page is
     assert find_sheet(page) is None  # the page itself, edge to edge: its table's frame is not a sheet
+
+
+def test_a_numbered_list_whose_one_the_reader_missed_starts_at_its_first_line():
+    from PIL import Image
+    from engines.lists import mark_list_items
+
+    w = lambda t, x0, x1, y: Word(t, 95, (x0, y, x1, y + 40))  # noqa: E731
+    lines = [Line([w("تعبئة", 700, 1050, 400)], 700, 400, 1050, 440),  # its "1." not read: it ends where item 2's text starts
+             Line([w("2.", 1060, 1100, 460), w("دفع", 700, 1050, 460)], 700, 460, 1100, 500),
+             Line([w("3.", 1060, 1100, 520), w("تسليم", 700, 1050, 520)], 700, 520, 1100, 560)]
+    lines = mark_list_items(lines, Image.new("RGB", (1240, 800), "white"))
+    assert [b["type"] for b in lines_to_blocks(lines, 65)] == ["ol", "ol", "ol"]
+
+
+def test_two_columns_of_running_text_read_column_by_column():
+    w = lambda t, x0, x1, y: Word(t, 95, (x0, y, x1, y + 30))  # noqa: E731
+    lines = [Line([w("عنوان", 400, 700, 0)], 400, 0, 700, 30)]
+    for k in range(5):  # the right column from 600 to 1100, the left one from 0 to 500
+        y = 60 + 45 * k
+        lines.append(Line([w(f"يمين{k}", 600, 1100, y), w(f"يسار{k}", 0, 500, y)], 0, y, 1100, y + 30))
+    blocks = lines_to_blocks(lines, 65)
+    cols = [b for b in blocks if b.get("columns")]
+    assert len(cols) == 1 and len(cols[0]["rows"]) == 1
+    right, left = ("".join(s["s"] for s in c) for c in cols[0]["rows"][0])
+    assert right == "يمين0 يمين1 يمين2 يمين3 يمين4" and left == "يسار0 يسار1 يسار2 يسار3 يسار4"
+
+
+def test_a_title_centred_on_the_page_is_centred_beside_a_table_whose_cells_stop_short():
+    w = lambda t, x0, x1, y: Word(t, 95, (x0, y, x1, y + 30))  # noqa: E731
+    lines = [Line([w("جدول", 500, 700, 0)], 500, 0, 700, 30)]  # the page's middle is 600
+    for k in range(3):  # cells set to the right: the leftmost cell's text stops at 350, not at the margin (100)
+        y = 60 + 45 * k
+        lines.append(Line([w("أ", 950, 1100, y), w("ب", 650, 800, y), w("ج", 250, 350, y)], 250, y, 1100, y + 30))
+    assert lines_to_blocks(lines, 65, (), (1200, 600))[0]["align"] == "center"

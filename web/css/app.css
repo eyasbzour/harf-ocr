@@ -540,7 +540,9 @@ body.resizing iframe, body.resizing img { pointer-events: none; }
 .doc table { width: 100%; border-collapse: collapse; table-layout: fixed; margin: .35rem 0 .7rem; }
 .doc td, .doc th { border: 1px solid var(--line-strong); vertical-align: top; padding: .1rem .45rem; font-size: var(--fs-base); }
 .doc td p, .doc th p { margin: 0; text-align: start; }
-.doc table:not(.borderless) tr:first-child p, .doc table.lineless tr:first-child p { font-weight: 700; }
+.doc table:not(.borderless) tr:first-child p, .doc table.lineless:not(.columns) tr:first-child p { font-weight: 700; }
+.doc table.columns td { padding: 0 .6rem; }
+.doc table.columns td p { text-align: justify; }
 .doc table.borderless td { border: 1px dashed var(--line); }
 /* a borderless row: first part at the start (right), last at the end, middle ones centred, as on the photo */
 .doc table.borderless:not(.lineless):not(.form) td:last-child p { text-align: end; }

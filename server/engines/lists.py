@@ -68,4 +68,12 @@ def mark_list_items(lines: list[Line], img: Image.Image) -> list[Line]:
             ln.words = ([type(ln.words[0])(rest, ln.words[0].conf, ln.words[0].box, ln.words[0].note)] if rest else []) + ln.words[1:]
         elif _bullet_ink(ink, ln, h):
             ln.extra["list"] = "li"
+    # a list that starts at 2: the reader missed the first item's "1.", and that item is the plain line just above,
+    # ending where item 2's text starts after its number
+    by_top = sorted((ln for ln in lines if ln.words), key=lambda ln: ln.y0)
+    for above, ln in zip(by_top, by_top[1:]):
+        if ln.extra.get("num") == 2 and not above.extra.get("list") and ln.y0 - above.y1 < 1.5 * h:
+            starts = [w.box[2] for w in ln.words if w.box]
+            if starts and abs(above.x1 - max(starts)) < 0.6 * h:
+                above.extra["list"], above.extra["num"] = "ol", 1
     return lines

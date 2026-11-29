@@ -11,6 +11,7 @@
  *   li / ol: bullet / numbered list item, level 0.. (nesting); start: number of the first item; restart: a new
  *   numbered list right after another one.  table: rows of cells (each cell is segs), cellBg: the cells' fill
  *   colours in the same shape (only when some cell has one); cellBoxes: each cell's spot on the photo, the same way.
+ *   columns: a page's columns of running text side by side, a cell each (lineless, no header row).
  *   cellSpan, the same way: [columns, rows] for a cell merged over more than one, 0 for a cell it covers.
  *   form: a page of boxes laid out as one grid (server engines/forms.py): no lines but cellLine's (true: a boxed
  *   cell), colW the columns' share of the width (right to left), rowH each row's height and textH the words' height,
@@ -141,7 +142,7 @@
         var cols = rows.reduce(function (m, r) { return Math.max(m, r.length); }, 1);
         var colW = b.form && b.colW && b.colW.length === cols ? b.colW : null;
         var form = b.form ? { colW: colW, rowH: b.rowH || null, textH: b.textH || null } : null;
-        out.push({ type: 'table', attrs: { borderless: !!b.borderless, lineless: !!b.lineless, form: form, dir: b.dir === 'ltr' ? 'ltr' : null }, content: rows.map(function (r, ri) {
+        out.push({ type: 'table', attrs: { borderless: !!b.borderless, lineless: !!b.lineless, columns: !!b.columns, form: form, dir: b.dir === 'ltr' ? 'ltr' : null }, content: rows.map(function (r, ri) {
           var cells = [];
           for (var c = 0; c < cols; c++) {
             var sp = b.cellSpan && b.cellSpan[ri] ? b.cellSpan[ri][c] : null;
@@ -320,6 +321,7 @@
         if (n.attrs && n.attrs.borderless) t.borderless = true;
         if (n.attrs && n.attrs.dir === 'ltr') t.dir = 'ltr';
         if (n.attrs && n.attrs.lineless) t.lineless = true;
+        if (n.attrs && n.attrs.columns) t.columns = true;
         out.push(t);
       }
     });

@@ -230,11 +230,12 @@
   });
 
   // borderless: a text row kept apart in parts ("الرقم ... التاريخ"); lineless: a data table printed without lines;
+  // columns: a page's columns of running text, a cell each;
   // form: a page of boxes as one grid (blocks-doc.js form), { colW, rowH, textH }
   const Table = T.Table.extend({
     addAttributes() {
       const flag = (name) => ({ default: false, parseHTML: (el) => el.classList.contains(name), renderHTML: (a) => (a[name] ? { class: name } : {}) });
-      return Object.assign({}, this.parent && this.parent(), { borderless: flag('borderless'), lineless: flag('lineless'),
+      return Object.assign({}, this.parent && this.parent(), { borderless: flag('borderless'), lineless: flag('lineless'), columns: flag('columns'),
         form: { default: null,
           parseHTML: (el) => { try { return JSON.parse(el.getAttribute('data-form')); } catch (e) { return null; } },
           renderHTML: (a) => (a.form ? { class: 'form', 'data-form': JSON.stringify(a.form) } : {}) } });

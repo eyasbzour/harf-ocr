@@ -243,13 +243,13 @@
           var cs = o ? o.cs : 1, rs = o ? o.rs : 1;
           // a data table (ruled, or bk.lineless: printed without lines) aligns cells to the start, header bold
           var grid = !open || bk.lineless;
-          var al = form ? 'center' : grid ? 'start' : c === 0 ? 'start' : c === cols - 1 ? 'end' : 'center';
+          var al = form ? 'center' : bk.columns ? 'both' : grid ? 'start' : c === 0 ? 'start' : c === cols - 1 ? 'end' : 'center';
           var fill = bk.cellBg && bk.cellBg[ri] && bk.cellBg[ri][c];
           var text = r[c] || [];
           x += '<w:tc><w:tcPr><w:tcW w:w="' + width(c, cs) + '" w:type="dxa"/>' + (cs > 1 ? '<w:gridSpan w:val="' + cs + '"/>' : '') +
             (rs > 1 ? '<w:vMerge w:val="restart"/>' : '') + (boxed(ri, c) ? BOX : '') +
             (fill ? '<w:shd w:val="clear" w:color="auto" w:fill="' + hexVal(fill) + '"/>' : '') + (form ? '<w:vAlign w:val="center"/>' : '') + '</w:tcPr>' +
-            (form && !text.length ? TINY : para(text, { bold: bk.bold || (!form && grid && ri === 0), after: form ? 0 : 40, align: al, size: formSize || undefined, line: form ? 240 : undefined })) + '</w:tc>';
+            (form && !text.length ? TINY : para(text, { bold: bk.bold || (!form && !bk.columns && grid && ri === 0), after: form ? 0 : 40, align: al, size: formSize || undefined, line: form ? 240 : undefined })) + '</w:tc>';
         }
         x += '</w:tr>';
       });

@@ -294,8 +294,11 @@ def drop_junk(words: list[Word]) -> list[Word]:
     return out
 
 
-def page_align(para: list[Line], left: float, right: float) -> str:
+def page_align(para: list[Line], left: float, right: float, page_w: float = 0) -> str:
     """Where a paragraph sits across the text area: '' (full width), 'start', 'center' or 'end'.
+
+    page_w: the page's width, when known: a line centred on the page is centred even where the text area leans to
+    one side (a table's cells set to the right stop short of the left margin).
 
     shortcut: assumes right-to-left pages (start = right), true for this app's Arabic letters;
     swap start/end if English-only pages are ever read.
@@ -305,7 +308,7 @@ def page_align(para: list[Line], left: float, right: float) -> str:
     if x1 - x0 > 0.8 * span:
         return ""
     gap_start, gap_end = right - x1, x0 - left
-    if abs(gap_start - gap_end) < 0.12 * span:
+    if abs(gap_start - gap_end) < 0.12 * span or (page_w and abs((x0 + x1) / 2 - page_w / 2) < 0.04 * page_w):
         return "center"
     return "end" if gap_start > gap_end else "start"
 
@@ -394,6 +397,69 @@ def lineless_tables(lines: list[Line], h: float, span: float) -> list[list[float
     return cuts
 
 
+def find_columns(lines: list[Line], h: float, left: float, right: float) -> list[tuple[int, int, float]]:
+    """Runs of rows set in columns of running text: (first row, row after the last, the gutter's middle x), the rows
+    being lines sorted top to bottom. A gutter is a strip no word crosses, a line and a half wide or more, through the
+    middle half of the text area, down four rows or more, most of them with long text on one side or both, and each
+    side with some: a table printed without lines has short cells instead (lineless_tables)."""
+    span = right - left
+    if span <= 0:
+        return []
+    n = 200  # the text area in strips
+
+    def free(ln: Line) -> list[bool]:
+        f = [True] * n
+        for w in ln.words:
+            if w.box:
+                for k in range(max(0, int((w.box[0] - left) / span * n)), min(n, int((w.box[2] - left) / span * n) + 1)):
+                    f[k] = False
+        return f
+
+    def gutter(mask: list[bool]) -> tuple[int, int] | None:
+        best, k = None, n // 4
+        while k < 3 * n // 4:
+            if not mask[k]:
+                k += 1
+                continue
+            lo, hi = k, k
+            while lo > 0 and mask[lo - 1]:
+                lo -= 1
+            while hi < n and mask[hi]:
+                hi += 1
+            if best is None or hi - lo > best[1] - best[0]:
+                best = (lo, hi)
+            k = hi
+        return best if best and (best[1] - best[0]) * span / n >= 1.5 * h else None
+
+    def running_text(rows: list[Line], cut: float) -> bool:
+        def wide(ws, col):
+            return bool(ws) and max(w.box[2] for w in ws) - min(w.box[0] for w in ws) > 0.6 * col
+        sides = [(wide([w for w in ln.words if w.box and w.box[0] >= cut], right - cut),
+                  wide([w for w in ln.words if w.box and w.box[2] <= cut], cut - left)) for ln in rows]
+        return sum(r or l for r, l in sides) >= 0.5 * len(rows) and any(r for r, _ in sides) and any(l for _, l in sides)
+
+    out, i = [], 0
+    while i < len(lines):
+        mask = free(lines[i])
+        if not gutter(mask):
+            i += 1
+            continue
+        j = i + 1
+        while j < len(lines):
+            both = [a and b for a, b in zip(mask, free(lines[j]))]
+            if not gutter(both):
+                break
+            mask, j = both, j + 1
+        lo, hi = gutter(mask)
+        cut = left + (lo + hi) / 2 / n * span
+        if j - i >= 4 and running_text(lines[i:j], cut):
+            out.append((i, j, cut))
+            i = j
+        else:
+            i += 1
+    return out
+
+
 def lines_to_blocks(lines: list[Line], low_conf: float, tables: list = (), size: tuple[int, int] | None = None,
                     marks: list = ()) -> list[dict]:
     """Turn OCR lines into editor blocks, keeping the page layout where it can.
@@ -440,9 +506,10 @@ def lines_to_blocks(lines: list[Line], low_conf: float, tables: list = (), size:
         return []
     heights = [ln.y1 - ln.y0 for ln in lines if ln.y1 > ln.y0] or [20]
     h = statistics.median(heights)
-    widest = max((ln.x1 - ln.x0 for ln in lines), default=1) or 1
-    left = min((ln.x0 for ln in lines), default=0)
-    right = max((ln.x1 for ln in lines), default=size[0] if size else 1)
+    widest = max([ln.x1 - ln.x0 for ln in lines] + [g.xs[-1] - g.xs[0] for g in tables], default=1) or 1
+    # the text area: the lines, and the ruled tables (their words have left the lines)
+    left = min([ln.x0 for ln in lines] + [g.xs[0] for g in tables], default=0)
+    right = max([ln.x1 for ln in lines] + [g.xs[-1] for g in tables], default=size[0] if size else 1)
     min_gap = max(3 * h, 0.06 * (right - left))
     # a new paragraph after a gap half a line wider than the page's gap between the lines of a paragraph: a letter
     # set with loose line spacing (1.5 to 2, common in official letters) has gaps of most of a line inside its
@@ -453,6 +520,25 @@ def lines_to_blocks(lines: list[Line], low_conf: float, tables: list = (), size:
     by_top = sorted(lines, key=lambda ln: ln.y0)
     gaps = sorted(b.y0 - a.y1 for a, b in zip(by_top, by_top[1:]))
     para_gap = min(gaps[(len(gaps) - 1) // 4] + 0.5 * h, 1.2 * h) if gaps else 0.75 * h
+    # columns of running text: each column read top to bottom, its paragraphs apart by line breaks, the columns side
+    # by side in one row (right one first)
+    in_columns: set[int] = set()
+    for i, j, cut in find_columns(lines, h, left, right):
+        cells, places = [], []
+        for right_side in (True, False):
+            parts = [ws for ln in lines[i:j] if (ws := [w for w in ln.words if w.box and ((w.box[0] + w.box[2]) / 2 >= cut) == right_side])]
+            segs: list[dict] = []
+            for k, ws in enumerate(parts):
+                if k:
+                    gap = min(w.box[1] for w in ws) - max(w.box[3] for w in parts[k - 1])
+                    segs.append({"s": "\n" if gap > para_gap else " "})
+                segs += words_to_segs(ws, low_conf, size)
+            cells.append(segs)
+            x0, x1 = (cut, right) if right_side else (left, cut)
+            places.append(frac(x0, lines[i].y0, x1, lines[j - 1].y1))
+        items.append((lines[i].y0, "columns", (cells, places)))
+        in_columns.update(range(i, j))
+    lines = [ln for k, ln in enumerate(lines) if k not in in_columns]
     table_cuts = lineless_tables(lines, h, right - left)
     for ln, cuts in zip(lines, table_cuts):
         if cuts:  # a row of a table printed without lines; rows of one table share the same cuts
@@ -509,7 +595,7 @@ def lines_to_blocks(lines: list[Line], low_conf: float, tables: list = (), size:
             words = ([Word(rest, first.conf, first.box, first.note, first.fmt)] if rest else []) + words[1:]
             lens[0] -= len(first.text) - len(rest) + (0 if rest else 1)
             btype = "li"
-        align = page_align(para, left, right)
+        align = page_align(para, left, right, size[0] if size else 0)
         if btype == "p" and len(para) == 1:
             # a short line is a heading when it looks like one: bold on the photo (emphasis.py) or centred;
             # a short plain line at the start is a greeting or a closing, and one on the far side a date or signature
@@ -556,6 +642,10 @@ def lines_to_blocks(lines: list[Line], low_conf: float, tables: list = (), size:
             if kind == "table":
                 rows, boxes = x
                 add(boxed({"type": "table", "bold": False, "rows": rows}, boxes), top)
+            elif kind == "columns":
+                cells, places = x
+                add(boxed({"type": "table", "bold": False, "borderless": True, "lineless": True, "columns": True,
+                           "rows": [cells]}, [places]), top)
             elif kind == "trow":
                 run, parts, boxes = x
                 row = [words_to_segs(p, low_conf, size) for p in parts]
