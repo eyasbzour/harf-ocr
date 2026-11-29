@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from . import direction as ltr_page
+from . import forms
 from .common import EngineError, each_box, in_language, lines_to_blocks, load_image, page_skew, seg_lists, unturn_box  # noqa: F401
 from .emphasis import mark_bold, mark_styles
 from .lists import mark_list_items
@@ -181,6 +182,10 @@ def _read(engine_id, image_bytes, *, rotation, cleanup, api_key, model, skip_let
     lines = mark_list_items(lines, img)  # bullets and numbers, even when the reader skipped the bullet
     lines = mark_bold(lines, img)  # which short lines are headings
     lines = mark_styles(lines, img, colour)  # bold, italic, underlined and coloured words, and highlights
+    boxes = forms.find_boxes(img, grids)
+    if len(boxes) >= forms.MIN_BOXES:  # a form: one grid that keeps each box and label in its place; a ruled table's cells are boxes in it
+        cells = [(g.xs[c], g.ys[r], g.xs[c + 1], g.ys[r + 1]) for g in grids for r in range(len(g.ys) - 1) for c in range(len(g.xs) - 1)]
+        return done(forms.form_blocks(lines, boxes + cells, low_conf, img.size, marks))
     return done(lines_to_blocks(lines, low_conf, grids, img.size, marks))
 
 

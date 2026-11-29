@@ -148,3 +148,20 @@ test('paragraph borders reach Word', async () => {
   assert.ok(doc.includes('<w:pBdr><w:left w:val="single" w:sz="18" w:space="4" w:color="auto"/><w:bottom w:val="double" w:sz="4" w:space="1" w:color="auto"/>' +
     '<w:between w:val="dashed" w:sz="4" w:space="1" w:color="auto"/></w:pBdr><w:bidi/>'));
 });
+
+test('a form reaches Word with its widths, merged cells and boxes', async () => {
+  const tpl = fs.readFileSync(path.join(__dirname, '../../templates/plain.docx'));
+  const form = { type: 'table', bold: false, borderless: true, form: true,
+    rows: [[[{ s: 'دولة فلسطين' }], [], [{ s: '524' }]], [[], [], [{ s: 'رقم المستند' }]]],
+    cellSpan: [[[2, 2], 0, null], [0, 0, null]], cellLine: [[true, false, true], [false, false, false]],
+    colW: [0.5, 0.2, 0.3], rowH: [0.1, 0.05], textH: 0.015 };
+  const zip = await JSZip.loadAsync(await DocxExport.build(tpl, { pages: [{ blocks: [form] }] }, { JSZip }));
+  const doc = await zip.file('word/document.xml').async('string');
+  const text = 11906 - 2 * 1417;  // plain.docx's text width
+  assert.match(doc, /<w:tblLayout w:type="fixed"\/>/);
+  assert.match(doc, new RegExp('<w:gridCol w:w="' + Math.round(0.5 * text) + '"/><w:gridCol w:w="' + Math.round(0.2 * text) + '"/>'));
+  assert.match(doc, /<w:gridSpan w:val="2"\/><w:vMerge w:val="restart"\/><w:tcBorders>/);  // the panel: merged and boxed
+  assert.match(doc, /<w:gridSpan w:val="2"\/><w:vMerge\/><w:tcBorders>/);  // its second row
+  assert.equal((doc.match(/<w:tcBorders>/g) || []).length, 3);  // the panel's two rows and 524: the label has no box
+  assert.match(doc, new RegExp('<w:trHeight w:val="' + Math.round(0.1 * text) + '" w:hRule="atLeast"/>'));
+});

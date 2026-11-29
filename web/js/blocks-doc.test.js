@@ -91,3 +91,18 @@ test('paragraph borders survive the trip', () => {
     { type: 'h', bold: true, segs: [{ s: 'عنوان' }], bd: { bottom: 'double' } }];
   assert.deepStrictEqual(docToBlocks(blocksToDoc(blocks)), blocks);
 });
+
+// a form (server engines/forms.py): a box over two columns and two rows, a box of its own, a label, empty places
+const FORM = { type: 'table', borderless: true, form: true,
+  rows: [[[{ s: 'دولة فلسطين\nوزارة المالية' }], [], [{ s: '524' }]], [[], [], [{ s: 'رقم المستند' }]]],
+  cellSpan: [[[2, 2], 0, null], [0, 0, null]], cellLine: [[true, false, true], [false, false, false]],
+  colW: [0.5, 0.2, 0.3], rowH: [0.1, 0.05], textH: 0.015 };
+
+test('a form keeps its merged and boxed cells and the photo\'s widths through the editor', () => {
+  const doc = blocksToDoc([FORM]);
+  const [first, second] = doc.content[0].content;
+  assert.deepStrictEqual(first.content.map((c) => [c.attrs.colspan, c.attrs.rowspan, c.attrs.boxed, c.attrs.w]),
+    [[2, 2, true, 70], [1, 1, true, 30]]);  // the covered places are not cells of their own
+  assert.strictEqual(second.content.length, 1);
+  assert.deepStrictEqual(docToBlocks(doc), [FORM]);
+});

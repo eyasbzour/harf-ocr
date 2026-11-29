@@ -200,26 +200,56 @@
 
     // bk.borderless: parts of one text row (e.g. "الرقم ... التاريخ"): no lines, first part at the start
     // (right), last at the end (left), any middle part centred, as on the photo
+    // bk.form: a page of boxes as one grid (blocks-doc.js form): the photo's column widths and row heights, lines
+    // only around its boxes (cellLine), text centred at the size it has on the photo. Merged cells (cellSpan) in any table.
+    var BOX = '<w:tcBorders>' + ['top', 'start', 'bottom', 'end'].map(function (n) { return '<w:' + n + ' w:val="single" w:sz="8" w:space="0" w:color="000000"/>'; }).join('') + '</w:tcBorders>';
+    var TINY = '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/><w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr></w:pPr></w:p>';
     function table(bk) {
-      var rows = bk.rows || [], open = !!bk.borderless;
+      var rows = bk.rows || [], open = !!bk.borderless, form = !!bk.form;
       var cols = rows.reduce(function (m, r) { return Math.max(m, r.length); }, 0) || 1;
-      var colW = Math.floor(textWidth / cols);
+      var widths = [];
+      for (var c = 0; c < cols; c++) widths.push(form && bk.colW && bk.colW.length === cols ? Math.round(bk.colW[c] * textWidth) : Math.floor(textWidth / cols));
+      var formSize = form && bk.textH ? Math.max(14, Math.min(28, Math.round(bk.textH * textWidth / 20 * 1.4 * 2))) : 0;  // half-points
       var b = function (n) { return open ? '<w:' + n + ' w:val="nil"/>' : '<w:' + n + ' w:val="single" w:sz="4" w:space="0" w:color="808080"/>'; };
       var x = '<w:tbl><w:tblPr>' + (rtlBlock ? '<w:bidiVisual/>' : '') + '<w:tblW w:w="5000" w:type="pct"/><w:tblBorders>' +
         b('top') + b('left') + b('bottom') + b('right') + b('insideH') + b('insideV') +
-        '</w:tblBorders><w:tblLayout w:type="autofit"/><w:tblCellMar><w:left w:w="100" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>';
-      for (var c = 0; c < cols; c++) x += '<w:gridCol w:w="' + colW + '"/>';
+        '</w:tblBorders><w:tblLayout w:type="' + (form ? 'fixed' : 'autofit') + '"/><w:tblCellMar><w:left w:w="' + (form ? 30 : 100) + '" w:type="dxa"/><w:right w:w="' + (form ? 30 : 100) + '" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>';
+      widths.forEach(function (w) { x += '<w:gridCol w:w="' + w + '"/>'; });
       x += '</w:tblGrid>';
+      // which merged cell holds each place: { r, c, cs, rs } of its first one
+      var owner = rows.map(function () { return []; });
       rows.forEach(function (r, ri) {
-        x += '<w:tr>';
         for (var c = 0; c < cols; c++) {
+          var sp = bk.cellSpan && bk.cellSpan[ri] && bk.cellSpan[ri][c];
+          if (!sp) continue;
+          for (var rr = ri; rr < Math.min(rows.length, ri + sp[1]); rr++) for (var cc = c; cc < Math.min(cols, c + sp[0]); cc++) owner[rr][cc] = { r: ri, c: c, cs: sp[0], rs: sp[1] };
+        }
+      });
+      var width = function (c, n) { return widths.slice(c, c + n).reduce(function (s, w) { return s + w; }, 0); };
+      rows.forEach(function (r, ri) {
+        var height = form && bk.rowH && bk.rowH[ri] ? Math.round(bk.rowH[ri] * textWidth) : 0;
+        x += '<w:tr>' + (height ? '<w:trPr><w:trHeight w:val="' + height + '" w:hRule="atLeast"/></w:trPr>' : '');
+        for (var c = 0; c < cols; c++) {
+          var o = owner[ri][c];
+          var boxed = function (rr, cc) { return form && bk.cellLine && bk.cellLine[rr] && bk.cellLine[rr][cc]; };
+          if (o && !(o.r === ri && o.c === c)) {
+            // a place a merged cell covers: nothing in its own row; below, the rest of that cell (Word: vMerge)
+            if (o.c === c && o.r < ri) {
+              x += '<w:tc><w:tcPr><w:tcW w:w="' + width(c, o.cs) + '" w:type="dxa"/>' + (o.cs > 1 ? '<w:gridSpan w:val="' + o.cs + '"/>' : '') +
+                '<w:vMerge/>' + (boxed(o.r, o.c) ? BOX : '') + '</w:tcPr>' + TINY + '</w:tc>';
+            }
+            continue;
+          }
+          var cs = o ? o.cs : 1, rs = o ? o.rs : 1;
           // a data table (ruled, or bk.lineless: printed without lines) aligns cells to the start, header bold
           var grid = !open || bk.lineless;
-          var al = grid ? 'start' : c === 0 ? 'start' : c === cols - 1 ? 'end' : 'center';
+          var al = form ? 'center' : grid ? 'start' : c === 0 ? 'start' : c === cols - 1 ? 'end' : 'center';
           var fill = bk.cellBg && bk.cellBg[ri] && bk.cellBg[ri][c];
-          x += '<w:tc><w:tcPr><w:tcW w:w="' + colW + '" w:type="dxa"/>' +
-            (fill ? '<w:shd w:val="clear" w:color="auto" w:fill="' + hexVal(fill) + '"/>' : '') + '</w:tcPr>' +
-            para(r[c] || [], { bold: bk.bold || (grid && ri === 0), after: 40, align: al }) + '</w:tc>';
+          var text = r[c] || [];
+          x += '<w:tc><w:tcPr><w:tcW w:w="' + width(c, cs) + '" w:type="dxa"/>' + (cs > 1 ? '<w:gridSpan w:val="' + cs + '"/>' : '') +
+            (rs > 1 ? '<w:vMerge w:val="restart"/>' : '') + (boxed(ri, c) ? BOX : '') +
+            (fill ? '<w:shd w:val="clear" w:color="auto" w:fill="' + hexVal(fill) + '"/>' : '') + (form ? '<w:vAlign w:val="center"/>' : '') + '</w:tcPr>' +
+            (form && !text.length ? TINY : para(text, { bold: bk.bold || (!form && grid && ri === 0), after: form ? 0 : 40, align: al, size: formSize || undefined, line: form ? 240 : undefined })) + '</w:tc>';
         }
         x += '</w:tr>';
       });
