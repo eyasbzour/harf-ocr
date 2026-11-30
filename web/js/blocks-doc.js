@@ -11,6 +11,11 @@
  *   li / ol: bullet / numbered list item, level 0.. (nesting); start: number of the first item; restart: a new
  *   numbered list right after another one.  table: rows of cells (each cell is segs), cellBg: the cells' fill
  *   colours in the same shape (only when some cell has one); cellBoxes: each cell's spot on the photo, the same way.
+ *   columns: a page's columns of running text side by side, a cell each (lineless, no header row).
+ *   cellSpan, the same way: [columns, rows] for a cell merged over more than one, 0 for a cell it covers.
+ *   form: a page of boxes laid out as one grid (server engines/forms.py): no lines but cellLine's (true: a boxed
+ *   cell), colW the columns' share of the width (right to left), rowH each row's height and textH the words' height,
+ *   both as shares of the width.
  *   ls: a list's style (li: 'circle' | 'square' | 'diamond' | 'arrow' | 'check'; ol: 'hindi' | 'alpha-ar' | 'lower' |
  *   'upper' | 'roman' | 'paren'); none is the plain bullet or 1. 2. 3.
  *   lh: line spacing (1 = single, as Word counts it); sb / sa: space before / after the paragraph, in points.
@@ -135,12 +140,20 @@
       else if (b.type === 'table') {
         var rows = b.rows && b.rows.length ? b.rows : [[[]]];
         var cols = rows.reduce(function (m, r) { return Math.max(m, r.length); }, 1);
-        out.push({ type: 'table', attrs: { borderless: !!b.borderless, lineless: !!b.lineless, dir: b.dir === 'ltr' ? 'ltr' : null }, content: rows.map(function (r, ri) {
+        var colW = b.form && b.colW && b.colW.length === cols ? b.colW : null;
+        var form = b.form ? { colW: colW, rowH: b.rowH || null, textH: b.textH || null } : null;
+        out.push({ type: 'table', attrs: { borderless: !!b.borderless, lineless: !!b.lineless, columns: !!b.columns, form: form, dir: b.dir === 'ltr' ? 'ltr' : null }, content: rows.map(function (r, ri) {
           var cells = [];
           for (var c = 0; c < cols; c++) {
+            var sp = b.cellSpan && b.cellSpan[ri] ? b.cellSpan[ri][c] : null;
+            if (sp === 0) continue;  // covered by a merged cell
+            var cs = sp ? sp[0] : 1, rs = sp ? sp[1] : 1;
             var fill = b.cellBg && b.cellBg[ri] && b.cellBg[ri][c];
             var place = b.cellBoxes && b.cellBoxes[ri] && b.cellBoxes[ri][c];  // the cell's spot on the photo, on its paragraph
-            cells.push({ type: 'tableCell', attrs: { backgroundColor: fill || null }, content: [textNode('paragraph', { dir: b.dir, box: place || null }, r[c] || [], b.bold)] });
+            var w = colW ? colW.slice(c, c + cs).reduce(function (s, x) { return s + x; }, 0) : 0;
+            cells.push({ type: 'tableCell', attrs: { backgroundColor: fill || null, colspan: cs, rowspan: rs,
+              boxed: !!(b.cellLine && b.cellLine[ri] && b.cellLine[ri][c]), w: w ? Math.round(w * 1000) / 10 : null },
+            content: [textNode('paragraph', { dir: b.dir, box: place || null, align: form ? 'center' : null }, r[c] || [], b.bold)] });
           }
           return { type: 'tableRow', content: cells };
         }) });
@@ -270,24 +283,45 @@
         if (a.crop) img.crop = a.crop;
         out.push(img);
       } else if (n.type === 'table') {
-        var fills = [], anyFill = false, places = [], anyPlace = false;
-        var t = { type: 'table', rows: (n.content || []).map(function (row) {
-          var cells = [], rowFill = [], rowPlace = [];
+        // the grid square again: a merged cell's first place holds its text and [columns, rows]; the places it
+        // covers, in its row and in the rows below, are empty cells marked 0
+        var fills = [], anyFill = false, places = [], anyPlace = false, spans = [], anySpan = false, lines = [], anyLine = false;
+        var under = [];  // under[r][c]: covered by a cell merged down from a row above
+        var t = { type: 'table', rows: (n.content || []).map(function (row, ri) {
+          var cells = [], rowFill = [], rowPlace = [], rowSpan = [], rowLine = [];
+          var skip = function () {
+            while (under[ri] && under[ri][cells.length]) { cells.push([]); rowFill.push(null); rowPlace.push(null); rowSpan.push(0); rowLine.push(false); }
+          };
           (row.content || []).forEach(function (cell) {
-            var fill = hex(cell.attrs && cell.attrs.backgroundColor);
+            skip();
+            var a = cell.attrs || {}, cs = a.colspan || 1, rs = a.rowspan || 1, at = cells.length;
+            var fill = hex(a.backgroundColor);
             var first = (cell.content || [])[0], place = (first && first.attrs && first.attrs.box) || null;
-            anyFill = anyFill || !!fill; anyPlace = anyPlace || !!place;
+            anyFill = anyFill || !!fill; anyPlace = anyPlace || !!place; anySpan = anySpan || cs > 1 || rs > 1; anyLine = anyLine || !!a.boxed;
             cells.push(linesOf(cell.content)); rowFill.push(fill); rowPlace.push(place);
-            for (var k = 1; k < ((cell.attrs && cell.attrs.colspan) || 1); k++) { cells.push([]); rowFill.push(fill); rowPlace.push(null); }  // keep the grid square
+            rowSpan.push(cs > 1 || rs > 1 ? [cs, rs] : null); rowLine.push(!!a.boxed);
+            for (var k = 1; k < cs; k++) { cells.push([]); rowFill.push(fill); rowPlace.push(null); rowSpan.push(0); rowLine.push(false); }
+            for (var r = ri + 1; r < ri + rs; r++) for (var c = at; c < at + cs; c++) (under[r] = under[r] || [])[c] = true;
           });
-          fills.push(rowFill); places.push(rowPlace);
+          skip();
+          fills.push(rowFill); places.push(rowPlace); spans.push(rowSpan); lines.push(rowLine);
           return cells;
         }) };
         if (anyFill) t.cellBg = fills;
         if (anyPlace) t.cellBoxes = places;
+        if (anySpan) t.cellSpan = spans;
+        if (anyLine) t.cellLine = lines;
+        var form = n.attrs && n.attrs.form;
+        if (form) {
+          t.form = true;
+          if (form.colW) t.colW = form.colW;
+          if (form.rowH) t.rowH = form.rowH;
+          if (form.textH) t.textH = form.textH;
+        }
         if (n.attrs && n.attrs.borderless) t.borderless = true;
         if (n.attrs && n.attrs.dir === 'ltr') t.dir = 'ltr';
         if (n.attrs && n.attrs.lineless) t.lineless = true;
+        if (n.attrs && n.attrs.columns) t.columns = true;
         out.push(t);
       }
     });

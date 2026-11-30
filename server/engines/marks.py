@@ -32,6 +32,8 @@ def ink_masks(colour: Image.Image) -> tuple[np.ndarray, np.ndarray]:
     h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]  # OpenCV hue 0-180: red <= 10 or >= 160, blue / purple 90-160
     pen_hue = (h <= 10) | (h >= 90)
     coloured = (s > 70) & (v >= 60) & (v < 215) & pen_hue
+    # a screenshot's text has coloured edges a pixel wide (ClearType): no pen draws that thin, so they go
+    coloured = cv2.morphologyEx(coloured.astype(np.uint8), cv2.MORPH_OPEN, np.ones((2, 2), np.uint8)).astype(bool)
     black = ((v < 120) & (s <= 70)) | (v < 60)
     return coloured, black
 
@@ -118,8 +120,14 @@ def split_marks(lines: list[Line], colour: Image.Image, read_size: tuple[int, in
             continue
         # the ink itself (before the dilation): under half a line tall it is a line drawn under or through
         # the print (a red spellcheck squiggle on a screenshot, an underline), not words to type
-        rows = np.flatnonzero((raw[y:y + ht, x:x + w] & (labels[y:y + ht, x:x + w] == i)).any(axis=1))
+        ink = raw[y:y + ht, x:x + w] & (labels[y:y + ht, x:x + w] == i)
+        rows = np.flatnonzero(ink.any(axis=1))
         if rows.size and rows[-1] - rows[0] + 1 < 0.5 * h * sy:
+            continue
+        # the coloured edges of printed letters the reader skipped (a bold word on a screenshot): nearly all of
+        # that ink touches black print, while a pen's touches it only where it crosses a printed line
+        near = cv2.dilate(ink.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool) & black[y:y + ht, x:x + w]
+        if ink.sum() and cv2.dilate(near.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)[ink].mean() > 0.6:
             continue
         out.append({"text": "", "box": box})
 
