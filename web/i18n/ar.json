@@ -641,6 +641,11 @@
   "launcher.starting": "جارٍ التشغيل",
   "launcher.programAlreadyOpen": "البرنامج مفتوح بالفعل.",
   "launcher.closeProgramQuestion": "إغلاق البرنامج؟ ستتوقف أي قراءة جارية.",
+  "launcher.grabNotCopied": "تعذّر النسخ، حدّد النص وانسخه يدوياً",
+  "launcher.grabNothing": "لم يُعثر على نص في هذا المربع",
+  "launcher.grabCopied": "نُسخ النص، الصقه حيث تشاء",
+  "launcher.grabReading": "جارٍ القراءة…",
+  "launcher.grabHint": "اسحب مربعاً حول النص لقراءته، أو Esc للإلغاء",
   "launcher.programCouldntStartDetails": "تعذر تشغيل البرنامج. التفاصيل في:",
   "template.noHeader": "بدون ترويسة (صفحة عادية مع التاريخ)",
   "doc.uncertainReadingConfidenceCompareOriginal": "قراءة غير مؤكدة (درجة الثقة {conf}%)، قارن مع الصورة الأصلية",
@@ -675,5 +680,6 @@
   "keys.align": "محاذاة لليمين، للوسط، لليسار، ضبط",
   "keys.lineBreak": "سطر جديد في الفقرة نفسها",
   "keys.thisList": "هذه القائمة",
+  "keys.grab": "قراءة نص من أي مكان على الشاشة",
   "keys.wheel": "عجلة الفأرة"
 }

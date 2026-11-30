@@ -641,6 +641,11 @@
   "launcher.starting": "Starting",
   "launcher.programAlreadyOpen": "The program is already open.",
   "launcher.closeProgramQuestion": "Close Harf OCR? Any reading in progress will stop.",
+  "launcher.grabNotCopied": "Couldn't copy. Select the text and copy it yourself",
+  "launcher.grabNothing": "No text found in this box",
+  "launcher.grabCopied": "Copied. Paste it wherever you like",
+  "launcher.grabReading": "Reading…",
+  "launcher.grabHint": "Drag a box around the text to read it, or press Esc to cancel",
   "launcher.programCouldntStartDetails": "The program couldn't start. The details are in:",
   "template.noHeader": "No header (a plain page with the date)",
   "doc.uncertainReadingConfidenceCompareOriginal": "Uncertain reading (confidence {conf}%). Compare it with the original photo.",
@@ -675,5 +680,6 @@
   "keys.align": "Align right, center, left, justify",
   "keys.lineBreak": "New line in the same paragraph",
   "keys.thisList": "This list",
+  "keys.grab": "Read text from anywhere on the screen",
   "keys.wheel": "Mouse wheel"
 }

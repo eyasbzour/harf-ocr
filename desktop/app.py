@@ -280,6 +280,18 @@ def main() -> None:
             except Exception:
                 pass
             window.load_url(f"http://127.0.0.1:{port}/")
+            try:  # Ctrl+Alt+H: text from anywhere on the screen (grab.py, beside this file; the embedded Python's
+                # ._pth file leaves this folder off the path)
+                if str(HERE) not in sys.path:
+                    sys.path.insert(0, str(HERE))
+                import grab
+
+                if not grab.start({"hint": tr("launcher.grabHint"), "reading": tr("launcher.grabReading"),
+                                   "copied": tr("launcher.grabCopied"), "nothing": tr("launcher.grabNothing"),
+                                   "notCopied": tr("launcher.grabNotCopied")}, LANG, language_file(LANG)[0]["dir"]):
+                    print("Ctrl+Alt+H is taken by another program")
+            except Exception:
+                traceback.print_exc()
         except Exception:
             traceback.print_exc()
             message(tr("launcher.programCouldntStartDetails") + "\n" + str(LOCAL / "logs" / "docscan.log"), error=True)
