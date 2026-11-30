@@ -1688,6 +1688,8 @@
     [tx('keys.heading'), ['Ctrl', 'Alt', '1 / 2 / 3']], [tx('keys.paragraph'), ['Ctrl', 'Alt', '0']],
     [tx('keys.bullets'), ['Ctrl', 'Shift', '8']], [tx('keys.numbers'), ['Ctrl', 'Shift', '7']],
     [tx('keys.align'), ['Ctrl', 'Shift', 'R / E / L / J']], [tx('keys.lineBreak'), ['Shift', 'Enter']], [tx('keys.thisList'), ['?']],
+    // the Windows program's, anywhere in Windows (desktop/grab.py); appVersion is set only there
+    ...(typeof appVersion === 'string' ? [[tx('keys.grab'), ['Ctrl', 'Alt', 'H']]] : []),
   ];
   function showKeys() {
     $('keysList').replaceChildren(...keys().flatMap(([what, ks]) => [
