@@ -120,13 +120,12 @@ def straighten(img: Image.Image) -> Image.Image | None:
         dev = np.ptp(b * span + a * span * span)  # how far the line strays from level along itself
         rows.append((c / h, a, b, x, x + bw, bw, dev))
     level = False
-    if len(rows) >= 3:
+    if len(rows) >= 2:
         r = np.array(rows)
         ys, wt = r[:, 0], r[:, 5] / w
         pa, pb = _fit(ys, r[:, 1], wt), _fit(ys, r[:, 2], wt)
-        # judged on the long lines only: a short one's curve is mostly the letters' ups and downs
-        long = r[r[:, 5] >= 0.4 * w]
-        level = len(long) >= 3 and float(np.median(long[:, 6])) > BENT * h
+        # how far each line strays along its own length (a straight scan's: a few pixels, the letters' ups and downs)
+        level = float(np.median(r[:, 6])) > BENT * h
     # the verticals, each as x = m + d * (y / h): printed rules (a table's or a box's sides), and the text's margins
     # where full lines stand on them. Their lean d grows across the page (d = alpha + beta * m) on a photo taken at
     # an angle; a turn leans them all alike.
