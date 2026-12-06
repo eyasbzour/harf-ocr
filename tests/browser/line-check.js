@@ -1,6 +1,6 @@
 // A line or paragraph of the text: its spot on the photo when clicked, reading it again, replacing only that
 // text, line places that follow edits, text with no place, and pictures pasted from the clipboard.
-//   node line-check.js <draftId with a PaddleOCR page> [base]
+//   node line-check.js <draftId with a PaddleOCR page> [base]   (READER=windows: read lines again with another reader than Tesseract)
 const { chromium } = require('playwright-core');
 const path = require('path');
 const ID = process.argv[2], BASE = process.argv[3] || 'http://localhost:8765';
@@ -53,7 +53,7 @@ const norm = (s) => (s || '').replace(/\s+/g, ' ').trim();
   await page.click('#linePickLine');
 
   // 2. reading the line again replaces only that line
-  await page.selectOption('#lineEngine', 'tess-best');
+  await page.selectOption('#lineEngine', process.env.READER || 'tess-best');
   await page.click('#lineReadBtn');
   await page.waitForFunction(() => /«/.test(document.querySelector('#lineText').textContent) || /لم يقرأ/.test(document.querySelector('#lineText').textContent), null, { timeout: 60000 });
   const shown = await page.textContent('#lineText');
@@ -106,16 +106,28 @@ const norm = (s) => (s || '').replace(/\s+/g, ' ').trim();
   check('a paragraph replaced whole takes the reading, flags and their spots too', whole.ok && whole.text === 'نص جديد للفقرة' && whole.flag === '0.1,0.1,0.2,0.12', JSON.stringify(whole));
   await page.keyboard.press('Control+z'); await page.waitForTimeout(100);
 
-  // 5. Enter splits a paragraph: the new half has no place on the photo
-  await clickAt(lines[1][4]); await page.keyboard.press('Escape');
-  const split = await page.evaluate(() => {
-    const pe = window.__pe(); const ed = pe.editor; const t = pe.readTarget();
-    ed.commands.setTextSelection(t.line.from); ed.commands.splitBlock();
-    const ps = [...document.querySelectorAll('#editor .ProseMirror > p')];
-    const k = ps.findIndex((p) => p.dataset.lines);
-    return { first: !!ps[k].dataset.box, second: !!(ps[k + 1] && ps[k + 1].dataset.box) };
-  });
-  check('after Enter the first half keeps its place and the new half has none', split.first && !split.second, JSON.stringify(split));
+  // 5. Enter splits a paragraph: each half keeps the photo lines its text came from. Split at a line's start, both
+  // halves can be read again; split inside a line, that line shows in both halves but its reading is only compared
+  const splitAt = (extra) => page.evaluate((extra) => {
+    const pe = window.__pe(), ed = pe.editor, first = document.querySelector('#editor .ProseMirror > p[data-lines]');
+    const pos = ed.view.posAtDOM(first, 0), ls = JSON.parse(first.dataset.lines);
+    ed.commands.setTextSelection(pos + ls[1][4] + extra); ed.commands.splitBlock();
+    const ps = [...document.querySelectorAll('#editor .ProseMirror > p')], k = ps.indexOf(first) >= 0 ? ps.indexOf(first) : ps.findIndex((p) => p.dataset.box);
+    const at = (p) => { ed.commands.setTextSelection(ed.view.posAtDOM(p, 0) + 2); const t = pe.readTarget(); return t && { line: t.line && { text: t.line.text, ro: t.line.readOnly || null }, para: t.para && { text: t.para.text, ro: t.para.readOnly || null } }; };
+    return { halves: [ps[k], ps[k + 1]].map((p) => p && { text: p.textContent, box: p.dataset.box || null, lines: p.dataset.lines ? JSON.parse(p.dataset.lines) : null }), second: ps[k + 1] && at(ps[k + 1]), first: at(ps[k]) };
+  }, extra);
+  let sp = await splitAt(0);
+  check('after Enter at a line\'s start both halves keep a place on the photo', !!(sp.halves[0].box && sp.halves[1] && sp.halves[1].box), JSON.stringify(sp.halves.map((h) => h && h.box)));
+  check('the second half starts with that line, whole', sp.halves[1].text.startsWith(lineText(1).slice(0, 20)) && !(sp.halves[1].lines || []).some((l) => l[5]),
+    JSON.stringify(sp.halves[1].lines));
+  check('and a click in it shows that line, which can be read again and replaced', !!(sp.second && (sp.second.line || sp.second.para)) && !(sp.second.line || sp.second.para).ro,
+    JSON.stringify(sp.second));
+  await page.keyboard.press('Control+z'); await page.waitForTimeout(100);
+  check('undo joins it back with all its lines', JSON.stringify((await info()).lines) === JSON.stringify(lines));
+  sp = await splitAt(4);
+  const cut = (h) => (h.lines || []).filter((l) => l[5]).length;
+  check('after Enter inside a line both halves have it, marked as cut', cut(sp.halves[0]) === 1 && cut(sp.halves[1]) === 1, JSON.stringify(sp.halves.map((h) => h.lines)));
+  check('the cut line is shown in the second half, its reading only compared', !!(sp.second && (sp.second.line || sp.second.para) && (sp.second.line || sp.second.para).ro === 'cut'), JSON.stringify(sp.second));
   await page.keyboard.press('Control+z'); await page.waitForTimeout(100);
 
   // 6. text with no place on the photo: a click shows nothing, the toolbar button says why
@@ -187,7 +199,7 @@ const norm = (s) => (s || '').replace(/\s+/g, ' ').trim();
   await page.click('#linePickRow'); await page.waitForTimeout(300);
   const rc = await crop();
   check('the row shows a wider spot', rc.shown && rc.w > cc.w, `${cc.w} -> ${rc.w}`);
-  await page.selectOption('#lineEngine', 'tess-best'); await page.click('#lineReadBtn');
+  await page.selectOption('#lineEngine', process.env.READER || 'tess-best'); await page.click('#lineReadBtn');
   await page.waitForFunction(() => /«|لم يقرأ/.test(document.querySelector('#lineText').textContent), null, { timeout: 60000 });
   check('a row can be read to compare, not replaced', !(await page.isVisible('#lineUse')));
   await page.click('#linePickPara'); await page.click('#lineReadBtn');

@@ -702,7 +702,7 @@
       fd.append('fit', '1');  // a sheet photographed on a desk: cut out and flattened, the photo as taken kept (sheet.py)
       try {
         const r = await api(`/api/drafts/${draft.id}/images`, { method: 'POST', body: fd });
-        const page = { id: uid(), image: r.name, file: it.file, fileTime: it.fileTime, rotation: 0, blocks: null, versions: [] };
+        const page = { id: uid(), image: r.name, size: [r.width, r.height], file: it.file, fileTime: it.fileTime, rotation: 0, blocks: null, versions: [] };
         if (r.original) { Object.assign(page, { original: r.original, edited: true }); cut++; }  // Restore original undoes it
         ws.addPages([page]);
         added++; renderPages();
@@ -751,11 +751,11 @@
         const fd = new FormData(); fd.append('file', blob, (p.file || 'page') + '-edited.jpg');
         const r = await api(`/api/drafts/${draft.id}/images`, { method: 'POST', body: fd });
         if (!p.original) p.original = p.image;
-        p.image = r.name; p.rotation = 0; p.edited = true;
+        p.image = r.name; p.size = [r.width, r.height]; p.rotation = 0; p.edited = true;
         afterImageChange(i);
       },
       onRestore: async () => {
-        p.image = p.original; delete p.original; p.rotation = 0; p.edited = false;
+        p.image = p.original; delete p.original; delete p.size; p.rotation = 0; p.edited = false;  // size: when it shows
         afterImageChange(i);
       }
     });
@@ -803,8 +803,20 @@
     renderEditor(); fillVersions(); updateReadState();
   }
 
+  // a page's side, in the editor and in Word: the document option (optOrient), whose 'auto' follows the photo as it is
+  // turned. p.size is the photo's [width, height], from the upload, or from the photo once shown (older drafts)
+  function pageSide(p) {
+    const o = $('optOrient').value;
+    if (o === 'portrait' || o === 'landscape') return o;
+    const s = p && p.size;
+    if (!s) return 'portrait';
+    return ((p.rotation || 0) % 180 ? s[1] > s[0] : s[0] > s[1]) ? 'landscape' : 'portrait';
+  }
+  const showSide = () => $('editor').classList.toggle('landscape', !!ws.page && pageSide(ws.page) === 'landscape');
+
   function applyPhotoTransform() {
     const p = ws.page; if (!p) return;
+    showSide();
     const img = $('photoImg'), z = $('zoom').value / 100, rot = p.rotation || 0;
     const frame = $('photoFrame');
     $('zoomVal').textContent = $('zoom').value + '%';
@@ -817,7 +829,10 @@
       const h = img.naturalHeight * base * z, w = img.naturalWidth * base * z;
       img.style.margin = rot % 180 ? `${(w - h) / 2}px auto` : '0 auto';
     };
-    const fitted = () => { fit(); frame.classList.toggle('can-pan', frame.scrollWidth > frame.clientWidth + 1 || frame.scrollHeight > frame.clientHeight + 1); placeSel(); };
+    const fitted = () => {
+      if (!p.size && img.naturalWidth) { p.size = [img.naturalWidth, img.naturalHeight]; showSide(); }
+      fit(); frame.classList.toggle('can-pan', frame.scrollWidth > frame.clientWidth + 1 || frame.scrollHeight > frame.clientHeight + 1); placeSel();
+    };
     if (img.complete && img.naturalWidth) fitted(); else img.onload = fitted;
   }
 
@@ -1368,7 +1383,10 @@
       const reader = engineLabel(engine);
       $('lineText').textContent = !at.result.text ? tx('app.foundNoTextHere', { reader })
         : same ? tx('app.readerSameText', { reader, text: at.result.text }) : tx('app.readerQuote', { reader, text: at.result.text });
-      if (tg.readOnly && at.result.text) $('lineText').textContent = tx('app.rowsReadingOnlyComparingRead', { reading: $('lineText').textContent });
+      if (tg.readOnly && at.result.text) {
+        const reading = $('lineText').textContent;
+        $('lineText').textContent = tg.readOnly === 'cut' ? tx('app.cutLineOnlyComparing', { reading }) : tx('app.rowsReadingOnlyComparingRead', { reading });
+      }
       $('lineUse').textContent = at.which === 'para' ? (at.t.cell ? tx('app.replaceCell') : tx('app.replaceParagraph')) : tg.count > 1 ? tx('app.replaceLines') : tx('app.replaceLine');
       $('lineUse').classList.toggle('hidden', !!tg.readOnly);
       $('lineUse').disabled = !at.result.text || same;
@@ -1624,7 +1642,7 @@
     try {
       const fmt = $('formatSel').value || 'docx';
       const bytes = await (await fetch(`/api/templates/${tplId}/file`)).arrayBuffer();
-      const out = await window.DocxExport.build(bytes, { pages: draft.pages.map((p) => ({ blocks: p.blocks || [] })) }, {
+      const out = await window.DocxExport.build(bytes, { pages: draft.pages.map((p) => ({ blocks: p.blocks || [], landscape: pageSide(p) === 'landscape' })) }, {
         JSZip: window.JSZip, date: isoToDMY($('draftDate').value), author: settings.author || draft.owner || tx('app.reviewer'),
         highlight: $('optHighlight').checked, pageBreaks: $('optPageBreaks').checked, fontSize: docFontSize(),
         headingSize: docFontSize() + 2, fontName: $('optFontName').value.trim(),
@@ -1820,6 +1838,9 @@
     $('optFontName').value = store.get('fontName') || '';
     $('optFont').onchange = () => store.set('fontSize', $('optFont').value, true);
     $('optFontName').onchange = () => store.set('fontName', $('optFontName').value.trim(), true);
+    // the page's side, also remembered here: automatic follows each photo (pageSide)
+    $('optOrient').value = ['portrait', 'landscape'].includes(store.get('pageSide')) ? store.get('pageSide') : 'auto';
+    $('optOrient').onchange = () => { store.set('pageSide', $('optOrient').value, true); showSide(); };
 
     $('draftName').oninput = () => { draft.name = $('draftName').value; ws.changed(); };
     $('draftDate').onchange = () => { draft.date = $('draftDate').value; ws.changed(); };

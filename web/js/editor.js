@@ -321,40 +321,43 @@
       return [new T.Plugin({
         appendTransaction(trs, before, after) {
           if (!trs.some((t) => t.docChanged)) return null;
-          const map = (pos) => trs.reduce((p, t) => t.mapping.map(p, -1), pos);
+          // where a place went: -1 keeps text typed right at a line's start in that line; +1 follows a line whose
+          // start Enter moved into the next paragraph
+          const map = (pos, side = -1) => trs.reduce((p, t) => t.mapping.map(p, side), pos);
           let tr = null;
-          // Enter in the middle of a paragraph copies its attributes to the second half (keepOnSplit only
-          // covers Enter at the end): the same place twice means a split, and only the first half keeps it
-          const seen = new Set();
-          after.doc.descendants((node, pos) => {
-            if (!node.isTextblock) return true;
-            const b = node.attrs.box;
-            if (b && seen.has(b)) {
-              tr = tr || after.tr;
-              tr.setNodeMarkup(pos, null, Object.assign({}, node.attrs, { box: null, lines: null }));
-            } else if (b) seen.add(b);
-            return false;
-          });
+          const done = new Set();
+          // Enter in the middle of a paragraph copies its attributes to the second half (keepOnSplit only covers
+          // Enter at the end): each half takes the photo lines its text came from. A line cut in two goes to both,
+          // marked as a part (a sixth item, 1): it shows on the photo, but reading it again reads the whole line, so
+          // it is only compared (readTarget). A one-line paragraph (a place, no lines) is treated as one such line.
           before.doc.descendants((node, pos) => {
             if (!node.isTextblock) return true;
-            const ls = node.attrs.lines;
-            if (!ls) return false;
-            const $n = after.doc.resolve(Math.min(map(pos + 1), after.doc.content.size));
-            const p = $n.parent;
-            if (p.attrs.lines !== ls) return false;  // that paragraph is gone, or already updated
-            const start = $n.start(), size = p.content.size;
-            const moved = ls.map((l) => l.slice(0, 4).concat(Math.max(0, map(pos + 1 + l[4]) - start)));
-            // lines whose text went away (deleted, or moved into the next paragraph by Enter) leave, and the
-            // paragraph's place shrinks to the lines it still has
-            const kept = moved.filter((l, k) => k === 0 || l[4] < size);
-            if (kept.length < moved.length) {
+            const { box: was, lines: ls } = node.attrs;
+            if (!was) return false;
+            const one = ls || [[...was, 0]];
+            const s = one.map((l) => map(pos + 1 + l[4])), sIn = one.map((l) => map(pos + 1 + l[4], 1));
+            const e = s.slice(1).concat(map(pos + 1 + node.content.size));
+            const end = Math.min(e[e.length - 1], after.doc.content.size);
+            after.doc.nodesBetween(Math.min(s[0], end), end, (blk, at) => {
+              if (!blk.isTextblock) return true;
+              // that paragraph, or a half of it; another one (joined to it by Backspace) keeps its own
+              if (blk.attrs.box !== was || done.has(at)) return false;
+              done.add(at);
+              const a = at + 1, b = a + blk.content.size;
+              const kept = [];
+              one.forEach((l, k) => {
+                if (sIn[k] >= b || e[k] <= a) return;  // none of its text is here (any more)
+                const part = l[5] || sIn[k] < a || e[k] > b;
+                kept.push(l.slice(0, 4).concat(Math.max(0, s[k] - a), part ? [1] : []));
+              });
+              const lines = kept.length > 1 || (kept[0] && kept[0][5]) ? kept : null;
+              const box = !kept.length ? null : kept.length === one.length ? was
+                : [Math.min(...kept.map((l) => l[0])), Math.min(...kept.map((l) => l[1])), Math.max(...kept.map((l) => l[2])), Math.max(...kept.map((l) => l[3]))];
+              if (box === was && JSON.stringify(lines) === JSON.stringify(ls)) return false;
               tr = tr || after.tr;
-              const box = [Math.min(...kept.map((l) => l[0])), Math.min(...kept.map((l) => l[1])), Math.max(...kept.map((l) => l[2])), Math.max(...kept.map((l) => l[3]))];
-              tr.setNodeMarkup($n.before(), null, Object.assign({}, p.attrs, { box, lines: kept.length > 1 ? kept : null }));
-            } else if (moved.some((l, k) => l[4] !== ls[k][4])) {
-              tr = tr || after.tr;
-              tr.setNodeMarkup($n.before(), null, Object.assign({}, p.attrs, { lines: moved }));
-            }
+              tr.setNodeMarkup(at, null, Object.assign({}, blk.attrs, { box, lines }));
+              return false;
+            });
             return false;
           });
           return tr;
@@ -682,8 +685,10 @@
         const height = (pick) => pick.reduce((s, l) => s + l[3] - l[1], 0) / pick.length;  // one photo line's
         let ltr = false;
         for (let d = $from.depth; d > 0; d--) if ($from.node(d).attrs.dir === 'ltr') ltr = true;
+        // a line cut in two by Enter (its sixth item): shown, and its reading only compared (the whole line is read)
+        const cut = (pick) => (pick.some((l) => l[5]) ? { readOnly: 'cut' } : {});
         const out = { box: p.attrs.box || null, at: $from.pos, ltr, line: null,
-          para: p.attrs.box ? Object.assign(part(p.attrs.box, 0, size), { lineH: ls ? height(ls) : p.attrs.box[3] - p.attrs.box[1] }) : null };
+          para: p.attrs.box ? Object.assign(part(p.attrs.box, 0, size), { lineH: ls ? height(ls) : p.attrs.box[3] - p.attrs.box[1] }, cut(ls || [])) : null };
         if (ls && ls.length > 1) {
           const at = (k) => Math.min(size, ls[k][4]);
           const a = $from.parentOffset, b = empty || !$to.sameParent($from) ? a : $to.parentOffset;
@@ -694,7 +699,7 @@
           const pick = ls.slice(first, last + 1);
           const box = [Math.min(...pick.map((l) => l[0])), Math.min(...pick.map((l) => l[1])), Math.max(...pick.map((l) => l[2])), Math.max(...pick.map((l) => l[3]))];
           const line = part(box, at(first), end);
-          if (line.text.trim()) out.line = Object.assign(line, { count: pick.length, lineH: height(pick) });
+          if (line.text.trim()) out.line = Object.assign(line, { count: pick.length, lineH: height(pick) }, cut(pick));
         }
         // in a table the paragraph is a cell, and its whole row can be shown and read too (not replaced:
         // one reading of a row does not say which words go in which cell)
