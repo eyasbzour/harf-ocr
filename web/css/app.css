@@ -548,6 +548,9 @@ body.resizing iframe, body.resizing img { pointer-events: none; }
 .doc table.borderless:not(.lineless):not(.form) td:last-child p { text-align: end; }
 .doc table.borderless:not(.lineless):not(.form) td:not(:first-child):not(:last-child) p { text-align: center; }
 /* a form (blocks-doc.js form): only its printed boxes have lines; the other cells show theirs faintly while editing */
+/* a form's columns take the photo's shares of the width (td data-w); TipTap's inline min-width (25px on the table for
+   each column, and on each col) would push a grid of many thin columns (digit cells) past the page */
+.doc table.form, .doc table.form col { min-width: 0 !important; }
 .doc table.form td { padding: .1rem .2rem; vertical-align: middle; font-size: var(--fs-sm); }
 .doc table.form td p { text-align: center; }
 .doc table.form.borderless td:not(.boxed) { border-color: transparent; }
