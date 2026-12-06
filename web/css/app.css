@@ -507,6 +507,7 @@ body.resizing iframe, body.resizing img { pointer-events: none; }
 .ls-mk { flex: none; min-width: 1.05rem; font-size: .68rem; line-height: 1; text-align: start; }
 .ls-bar { flex: 1; height: 2px; border-radius: 1px; background: var(--line-strong); }
 .sheet { max-width: 46rem; margin: 0 auto; min-height: 100%; background: var(--sheet); border-radius: 3px; box-shadow: var(--shadow-page); padding: 2.5rem 2.75rem 3rem; }
+.sheet.landscape { max-width: 65rem; }  /* an A4 page turned: 46rem across its short side, 297/210 of it across its long one */
 .empty-hint { color: var(--muted); text-align: center; padding: 3rem 1rem; max-width: 30rem; margin: 0 auto; line-height: 2; }
 
 /* the document: one editable area, like a page in Word */

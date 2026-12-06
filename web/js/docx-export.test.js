@@ -165,3 +165,19 @@ test('a form reaches Word with its widths, merged cells and boxes', async () => 
   assert.equal((doc.match(/<w:tcBorders>/g) || []).length, 3);  // the panel's two rows and 524: the label has no box
   assert.match(doc, new RegExp('<w:trHeight w:val="' + Math.round(0.1 * text) + '" w:hRule="atLeast"/>'));
 });
+
+test('a landscape page gets a section of its own, turned, with the text as wide as the turned page', async () => {
+  const tpl = fs.readFileSync(path.join(__dirname, '../../templates/plain.docx'));
+  const row = { type: 'table', borderless: true, form: true, rows: [[[{ s: 'أ' }], [{ s: 'ب' }]]], colW: [0.5, 0.5] };
+  const draft = { pages: [{ blocks: [row], landscape: false }, { blocks: [row], landscape: true }] };
+  const doc = await (await JSZip.loadAsync(await DocxExport.build(tpl, draft, { JSZip }))).file('word/document.xml').async('string');
+  const sects = doc.match(/<w:sectPr[\s\S]*?<\/w:sectPr>/g);
+  assert.strictEqual(sects.length, 2);                                 // the portrait page's, then the body's
+  assert.doesNotMatch(sects[0], /w:orient/);
+  assert.match(sects[1], /w:orient="landscape"/);
+  const size = (s) => s.match(/<w:pgSz\b[^>]*\bw:w="(\d+)"[^>]*\bw:h="(\d+)"/).slice(1).map(Number);
+  assert.ok(size(sects[1])[0] > size(sects[1])[1] && size(sects[0])[0] < size(sects[0])[1]);
+  assert.doesNotMatch(doc, /<w:br w:type="page"\/>/);                  // the section break starts the new page
+  const cols = [...doc.matchAll(/<w:gridCol w:w="(\d+)"\/>/g)].map((m) => +m[1]);
+  assert.ok(cols[2] > cols[0] * 1.3, `${cols}`);                     // the landscape form spreads wider
+});

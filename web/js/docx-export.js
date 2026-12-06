@@ -375,20 +375,50 @@
       return x + '</w:footnotes>';
     }
 
+    // a section turned the other way (bodyXml): its width between the margins, and its height
+    function page(w, h) { textWidth = w; textHeight = h; }
+
     return { block: block, para: para, flush: flush, comments: comments, commentsXml: commentsXml, footnotes: footnotes, footnotesXml: footnotesXml, images: images,
-      nums: nums, numberingParts: numberingParts };
+      nums: nums, numberingParts: numberingParts, page: page };
   }
 
-  function bodyXml(draft, opts, B) {
+  // the body, and the section it ends with. side(landscape) gives the template's section turned that way,
+  // { xml, w, h }; a page turned other than the one before starts a section of its own (its break is a new page)
+  function bodyXml(draft, opts, B, side) {
     var out = '';
     var pages = draft.pages || [];
+    var cur = side(pages.length ? pages[0].landscape : undefined);
+    B.page(cur.w, cur.h);
     pages.forEach(function (pg, i) {
-      if (i > 0 && opts.pageBreaks !== false) out += '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+      var next = side(pg.landscape);
+      if (i > 0 && next.xml !== cur.xml) {
+        out += '<w:p><w:pPr>' + cur.xml + '</w:pPr></w:p>';
+        cur = next;
+        B.page(cur.w, cur.h);
+      } else if (i > 0 && opts.pageBreaks !== false) out += '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
       (pg.blocks || []).forEach(function (bk) { out += B.block(bk); });
       out += B.flush();  // a wrapped picture stays on its page
     });
     if (!out) out = B.para([]);
-    return out;
+    return { xml: out, last: cur.xml };
+  }
+
+  // the template's section (its w:sectPr) turned to a side: landscape true or false, undefined as it is; with its
+  // width and height between the margins (twips). The margins stay where they are, so the header does too.
+  function sideOf(sectPr) {
+    var twips = function (xml, re) { var m = xml.match(re); return m ? +m[1] : 0; };
+    var size = function (xml) {
+      var w = twips(xml, /<w:pgSz\b[^>]*\bw:w="(\d+)"/) - twips(xml, /<w:pgMar\b[^>]*\bw:(?:left|start)="(\d+)"/) - twips(xml, /<w:pgMar\b[^>]*\bw:(?:right|end)="(\d+)"/);
+      var h = twips(xml, /<w:pgSz\b[^>]*\bw:h="(\d+)"/) - twips(xml, /<w:pgMar\b[^>]*\bw:top="(\d+)"/) - twips(xml, /<w:pgMar\b[^>]*\bw:bottom="(\d+)"/);
+      return { xml: xml, w: w > 0 ? w : 9000, h: h > 0 ? h : 12000 };
+    };
+    return function (landscape) {
+      var pw = twips(sectPr, /<w:pgSz\b[^>]*\bw:w="(\d+)"/), ph = twips(sectPr, /<w:pgSz\b[^>]*\bw:h="(\d+)"/);
+      if (landscape === undefined || !pw || !ph || (pw > ph) === !!landscape) return size(sectPr);
+      var tag = sectPr.match(/<w:pgSz\b[^>]*?\/?>/)[0];
+      var turned = tag.replace(/\s*w:(?:w|h|orient)="[^"]*"/g, '').replace(/\s*(\/?>)$/, ' w:w="' + ph + '" w:h="' + pw + '"' + (landscape ? ' w:orient="landscape"' : '') + '$1');
+      return size(sectPr.replace(tag, turned));
+    };
   }
 
   /**
@@ -411,12 +441,9 @@
     var body = doc.slice(bStart + 8, bEnd);
     var secIdx = body.lastIndexOf('<w:sectPr');
     var sectPr = secIdx >= 0 ? body.slice(secIdx) : '';
-    var twips = function (re) { var m = sectPr.match(re); return m ? +m[1] : 0; };
-    var textWidth = twips(/<w:pgSz\b[^>]*\bw:w="(\d+)"/) - twips(/<w:pgMar\b[^>]*\bw:(?:left|start)="(\d+)"/) -
-      twips(/<w:pgMar\b[^>]*\bw:(?:right|end)="(\d+)"/);
-    var textHeight = twips(/<w:pgSz\b[^>]*\bw:h="(\d+)"/) - twips(/<w:pgMar\b[^>]*\bw:top="(\d+)"/) - twips(/<w:pgMar\b[^>]*\bw:bottom="(\d+)"/);
-    var B = makeBuilder(Object.assign({}, opts, { textWidth: textWidth > 0 ? textWidth : 9000, textHeight: textHeight > 0 ? textHeight : 12000 }));
-    doc = doc.slice(0, bStart + 8) + bodyXml(draft, opts, B) + sectPr + doc.slice(bEnd);
+    var B = makeBuilder(opts);
+    var made = bodyXml(draft, opts, B, sideOf(sectPr));
+    doc = doc.slice(0, bStart + 8) + made.xml + made.last + doc.slice(bEnd);
     zip.file(docPath, doc);
 
     // fill {{DATE}} in headers and footers
