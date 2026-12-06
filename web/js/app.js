@@ -843,8 +843,10 @@
     const sel = $('engineSel');
     const groups = { free: el('optgroup', { label: tx('app.freeServer') }), ai: el('optgroup', { label: tx('app.aiNeedsKey') }) };
     for (const e of ENGINES) {
-      groups[e.group].append(el('option', { value: e.id, disabled: !e.available && !e.installable, title: e.reason || '' },
-        e.available ? e.label : e.installable ? tx('app.readerNeedsDownload', { name: e.label }) : tx('app.readerNotAvailable', { name: e.label })));
+      // a reader that cannot read here stays in the list when the server says why: picking it says so (engineSel)
+      groups[e.group].append(el('option', { value: e.id, disabled: !e.available && !e.installable && !e.reason, title: e.reason || '' },
+        e.available ? e.label : e.installable ? tx('app.readerNeedsDownload', { name: e.label })
+          : e.reason ? tx('app.readerNotAvailableWhy', { name: e.label }) : tx('app.readerNotAvailable', { name: e.label })));
     }
     sel.replaceChildren(groups.free, groups.ai);
     const saved = store.get('engine');
@@ -1889,6 +1891,7 @@
     $('engineSel').onchange = () => {  // remember only a real pick, so a later change of default still reaches the user
       const picked = ENGINES.find((e) => e.id === $('engineSel').value);
       if (picked && !picked.available && picked.installable) { fillEngineSelect(); offerParts(picked.id); return; }
+      if (picked && !picked.available) { fillEngineSelect(); ask(picked.reason, { ok: tx('ui.close'), cancel: false }); return; }
       store.set('engine', $('engineSel').value, true);
       engineChanged();
     };
