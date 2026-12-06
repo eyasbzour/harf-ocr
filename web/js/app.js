@@ -1247,6 +1247,7 @@
     $('noteReadBtn').disabled = false;
   }
   function closeNote() {
+    notePick.reset();
     slideOut($('notePop'), () => $('notePop').classList.add('hidden'));
     if (noteMark) noteMark.classList.remove('focus');
     noteMark = null;
@@ -1289,12 +1290,20 @@
       cv.width = Math.round(Math.min(640, sw * 2)); cv.height = Math.round(cv.width * sh / sw);
     }
     cv.getContext('2d').drawImage(src, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
-    cv.shown = { sx, sy, sw, sh };  // what part of the read photo it shows (lineCut)
+    cv.shown = { sx, sy, sw, sh };  // what part of the read photo it shows (cropPicker)
     cv.classList.remove('hidden');
     return true;
   }
+  // the flagged spot on the photo, sized as the line panel's (one line about 2.6rem), with its Select, Copy and Insert
   async function showCrop(mark) {
-    if (await drawCrop($('noteCrop'), markBox(mark), () => noteMark === mark)) placeNote();
+    const box = markBox(mark), wrap = $('noteCrop').closest('.line-crop');
+    notePick.reset();
+    wrap.classList.remove('hidden');  // its width sizes the picture
+    const ok = await drawCrop($('noteCrop'), box, () => noteMark === mark, box && box[3] - box[1]);
+    if (noteMark !== mark) return;
+    wrap.classList.toggle('hidden', !ok); $('notePick').classList.toggle('hidden', !ok);
+    wrap.scrollLeft = 0; wrap.scrollTop = 0;
+    placeNote();
   }
 
   // ------------------------------------------------------------------ a line or paragraph of the text
@@ -1347,7 +1356,7 @@
     const wrap = $('lineCrop').closest('.line-crop');
     wrap.dir = at.t.ltr ? 'ltr' : 'rtl';  // scrolled to where the line starts
     wrap.classList.remove('hidden');      // its width sizes the picture
-    clearLinePart();
+    linePick.clear();
     drawCrop($('lineCrop'), tg.box, () => lineAt === at && at.t[at.which] === tg, tg.lineH).then((ok) => {
       wrap.classList.toggle('hidden', !ok); $('linePick').classList.toggle('hidden', !ok);
       wrap.scrollLeft = 0; wrap.scrollTop = 0;
@@ -1405,73 +1414,75 @@
     closeLine(); ws.flush(); renderFlags(); renderPages(); ws.changed();
     pe.focus();
   }
-  // the preview as a picture in the text: the part dragged around while تحديد is on, or all of it. The part is
-  // kept as fractions of the preview, and cut from the read photo at its full resolution.
-  let linePart = null;  // { x0, y0, x1, y1 }
-  function setLinePicking(on) {
-    $('linePickPart').setAttribute('aria-pressed', String(on));
-    $('lineCrop').closest('.line-crop').classList.toggle('picking', on);
-    if (!on) clearLinePart();
-  }
-  function clearLinePart() { linePart = null; $('lineBox').classList.add('hidden'); }
-  function placeLinePart() {
-    const cv = $('lineCrop'), b = $('lineBox'), w = cv.offsetWidth, h = cv.offsetHeight;
-    Object.assign(b.style, { left: cv.offsetLeft + linePart.x0 * w + 'px', top: cv.offsetTop + linePart.y0 * h + 'px', width: (linePart.x1 - linePart.x0) * w + 'px', height: (linePart.y1 - linePart.y0) * h + 'px' });
-    b.classList.remove('hidden');
-  }
-  function lineCut() {
-    const cv = $('lineCrop'), s = cv.shown, src = cropSrc.canvas;
-    if (!s || !src || cv.classList.contains('hidden')) return null;
-    const k = linePart || { x0: 0, y0: 0, x1: 1, y1: 1 };
-    const sx = s.sx + k.x0 * s.sw, sy = s.sy + k.y0 * s.sh, sw = (k.x1 - k.x0) * s.sw, sh = (k.y1 - k.y0) * s.sh;
-    const f = Math.min(1, 3000 / Math.max(sw, sh)), c = document.createElement('canvas');
-    c.width = Math.max(1, Math.round(sw * f)); c.height = Math.max(1, Math.round(sh * f));
-    c.getContext('2d').drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
-    return { canvas: c, wFrac: sw / src.width };
-  }
-  async function insertLinePart() {
-    const cut = lineCut(); if (!cut) return;
-    const blob = await new Promise((res) => cut.canvas.toBlob(res, 'image/jpeg', 0.92));
-    try { await insertFigure(blob, cut.wFrac); closeLine(); ws.flush(); ws.changed(); } catch (e) { toast(e.message, true); }
-  }
-  function copyLinePart() {
-    const cut = lineCut(); if (!cut) return;
-    if (!navigator.clipboard || !window.ClipboardItem) { toast(tx('app.browserDoesntAllowCopyingPictures'), true); return; }
-    const png = new Promise((res) => cut.canvas.toBlob(res, 'image/png'));  // made with the click (Safari)
-    navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
-      .then(() => toast(tx('app.partCopiedPasteIntoText')), () => toast(tx('app.couldntCopy'), true));
-  }
-  function initLinePick() {
+  // Select, Copy and Insert on a popup's crop of the photo (the line panel's and a flagged spot's): the part dragged
+  // around while Select is on, or all of it, as a picture. The part is kept as fractions of the crop, and cut from
+  // the read photo at its full resolution. ids: { crop, box, pick, copy, insert }; done(): closes the popup.
+  function cropPicker(ids, done) {
+    const crop = $(ids.crop), box = $(ids.box), pickBtn = $(ids.pick), shot = crop.parentElement;
+    let part = null;  // { x0, y0, x1, y1 }
+    const picking = () => pickBtn.getAttribute('aria-pressed') === 'true';
+    const clear = () => { part = null; box.classList.add('hidden'); };
+    const setPicking = (on) => {
+      pickBtn.setAttribute('aria-pressed', String(on));
+      crop.closest('.line-crop').classList.toggle('picking', on);
+      if (!on) clear();
+    };
+    const place = () => {
+      const w = crop.offsetWidth, h = crop.offsetHeight;
+      Object.assign(box.style, { left: crop.offsetLeft + part.x0 * w + 'px', top: crop.offsetTop + part.y0 * h + 'px', width: (part.x1 - part.x0) * w + 'px', height: (part.y1 - part.y0) * h + 'px' });
+      box.classList.remove('hidden');
+    };
+    const cut = () => {
+      const s = crop.shown, src = cropSrc.canvas;
+      if (!s || !src || crop.classList.contains('hidden')) return null;
+      const k = part || { x0: 0, y0: 0, x1: 1, y1: 1 };
+      const sx = s.sx + k.x0 * s.sw, sy = s.sy + k.y0 * s.sh, sw = (k.x1 - k.x0) * s.sw, sh = (k.y1 - k.y0) * s.sh;
+      const f = Math.min(1, 3000 / Math.max(sw, sh)), c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(sw * f)); c.height = Math.max(1, Math.round(sh * f));
+      c.getContext('2d').drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
+      return { canvas: c, wFrac: sw / src.width };
+    };
+    $(ids.insert).onclick = async () => {
+      const c = cut(); if (!c) return;
+      const blob = await new Promise((res) => c.canvas.toBlob(res, 'image/jpeg', 0.92));
+      try { await insertFigure(blob, c.wFrac); done(); ws.flush(); ws.changed(); } catch (e) { toast(e.message, true); }
+    };
+    $(ids.copy).onclick = () => {
+      const c = cut(); if (!c) return;
+      if (!navigator.clipboard || !window.ClipboardItem) { toast(tx('app.browserDoesntAllowCopyingPictures'), true); return; }
+      const png = new Promise((res) => c.canvas.toBlob(res, 'image/png'));  // made with the click (Safari)
+      navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
+        .then(() => toast(tx('app.partCopiedPasteIntoText')), () => toast(tx('app.couldntCopy'), true));
+    };
     // no toast for the hint (its title has it): on a phone a toast would sit over the sheet's buttons
-    $('linePickPart').onclick = () => setLinePicking($('linePickPart').getAttribute('aria-pressed') !== 'true');
-    $('linePickInsert').onclick = insertLinePart;
-    $('linePickCopy').onclick = copyLinePart;
-    const shot = $('lineCrop').parentElement;
+    pickBtn.onclick = () => setPicking(!picking());
     // a finger drawing the box is only that: the browser starts no gesture of its own (which would swallow the
     // next tap, on Insert)
-    shot.addEventListener('touchmove', (e) => { if ($('linePickPart').getAttribute('aria-pressed') === 'true') e.preventDefault(); }, { passive: false });
+    shot.addEventListener('touchmove', (e) => { if (picking()) e.preventDefault(); }, { passive: false });
     shot.addEventListener('pointerdown', (e) => {
-      if ($('linePickPart').getAttribute('aria-pressed') !== 'true' || e.button !== 0) return;
-      const r = $('lineCrop').getBoundingClientRect();
+      if (!picking() || e.button !== 0) return;
+      const r = crop.getBoundingClientRect();
       if (!r.width) return;
       e.preventDefault(); shot.setPointerCapture(e.pointerId);
       const fx = (ev) => Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), fy = (ev) => Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height));
       const x = fx(e), y = fy(e), drag = new AbortController();
-      linePart = { x0: x, y0: y, x1: x, y1: y };
+      part = { x0: x, y0: y, x1: x, y1: y };
       shot.addEventListener('pointermove', (ev) => {
-        linePart = { x0: Math.min(x, fx(ev)), x1: Math.max(x, fx(ev)), y0: Math.min(y, fy(ev)), y1: Math.max(y, fy(ev)) };
-        placeLinePart();
+        part = { x0: Math.min(x, fx(ev)), x1: Math.max(x, fx(ev)), y0: Math.min(y, fy(ev)), y1: Math.max(y, fy(ev)) };
+        place();
       }, { signal: drag.signal });
       const up = () => {
         drag.abort();
-        if ((linePart.x1 - linePart.x0) * r.width < 8 || (linePart.y1 - linePart.y0) * r.height < 8) clearLinePart();  // a click, not a drag
+        if ((part.x1 - part.x0) * r.width < 8 || (part.y1 - part.y0) * r.height < 8) clear();  // a click, not a drag
       };
       shot.addEventListener('pointerup', up, { signal: drag.signal }); shot.addEventListener('pointercancel', up, { signal: drag.signal });
     });
+    return { clear, reset: () => setPicking(false) };
   }
+  let linePick, notePick;  // the line panel's and the flagged spot's (cropPicker), from init
   function closeLine() {
     lineAt = null;
-    setLinePicking(false);
+    linePick.reset();
     slideOut($('linePop'), () => $('linePop').classList.add('hidden'));
   }
 
@@ -1970,7 +1981,8 @@
     window.addEventListener('resize', () => { placeForPhone(); if (!sheets()) { document.body.classList.remove('read-open'); closeSelSheet(false); } });
     initSelSheets();
     initSheetDrag();
-    initLinePick();
+    linePick = cropPicker({ crop: 'lineCrop', box: 'lineBox', pick: 'linePickPart', copy: 'linePickCopy', insert: 'linePickInsert' }, closeLine);
+    notePick = cropPicker({ crop: 'noteCrop', box: 'noteBox', pick: 'notePickPart', copy: 'notePickCopy', insert: 'notePickInsert' }, closeNote);
     $('btnReadSheet').onclick = () => setReadSheet(!document.body.classList.contains('read-open'));
     document.addEventListener('pointerup', (e) => { if (onDim(e)) closePops(e); });
 

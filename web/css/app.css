@@ -681,7 +681,6 @@ fieldset > .btn { justify-self: start; }  /* a rare action, not a field: its own
 .note-status { display: flex; align-items: center; gap: .35rem; min-width: 0; font-size: var(--fs-xs); color: var(--muted); }
 .note-status > .i { color: var(--flag-strong); }
 .note-line { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.note-crop { display: block; width: 100%; height: auto; max-height: 8rem; object-fit: contain; background: var(--well); border-radius: var(--r-ctl); }
 /* a line or paragraph: wide enough to show a photo line at a readable size; a long one scrolls sideways */
 .line-pop { width: min(34rem, 92vw); }
 .line-pop .note-status > .i { color: var(--muted); }
@@ -696,7 +695,7 @@ fieldset > .btn { justify-self: start; }  /* a rare action, not a field: its own
 .line-box { position: absolute; border: 2px solid var(--accent); box-shadow: 0 0 0 100vmax oklch(18% 0.01 255 / .3); pointer-events: none; }
 .line-crop.picking { overflow: hidden; }  /* the drag draws, it does not scroll */
 .line-pick { display: flex; flex-wrap: wrap; gap: .3rem; }
-.line-pick #linePickInsert { margin-inline-start: auto; }
+.line-pick .pick-insert { margin-inline-start: auto; }
 .line-pick [aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 .line-why { margin: 0; font-size: var(--fs-sm); line-height: 1.7; color: var(--muted); }
 #noteWord { font-size: var(--fs-md); font-weight: 600; }
