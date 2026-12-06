@@ -936,7 +936,9 @@
     };
 
     // Word's bullet and numbering libraries in one menu: each tile shows three lines of the list
-    const BULLETS = [[null, '•', tx('editor.dot')], ['circle', '○', tx('editor.circle')], ['square', '■', tx('editor.square')], ['diamond', '◆', tx('editor.diamond')], ['arrow', '➢', tx('editor.arrow')], ['check', '✓', tx('editor.checkMark')]];
+    const M = window.BlocksDoc.bulletMarks;
+    const BULLETS = [[null, '•', tx('editor.dot')], ['circle', M.circle, tx('editor.circle')], ['square', M.square, tx('editor.square')],
+      ['diamond', M.diamond, tx('editor.diamond')], ['arrow', M.arrow, tx('editor.arrow')], ['check', M.check, tx('editor.checkMark')]];
     const NUMBERS = [[null, ['1.', '2.', '3.'], tx('editor.numbers')], ['hindi', ['١.', '٢.', '٣.'], tx('editor.easternArabicNumerals')], ['alpha-ar', ['أ.', 'ب.', 'ت.'], tx('editor.arabicLetters')],
       ['paren', ['1)', '2)', '3)'], tx('editor.numbersParenthesis')], ['lower', ['a.', 'b.', 'c.'], tx('editor.lowercaseLatinLetters')], ['upper', ['A.', 'B.', 'C.'], tx('editor.uppercaseLatinLetters')],
       ['roman', ['i.', 'ii.', 'iii.'], tx('editor.romanNumerals')]];

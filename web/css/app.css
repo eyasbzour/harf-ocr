@@ -523,7 +523,7 @@ body.resizing iframe, body.resizing img { pointer-events: none; }
 .doc .bd-join { border-top: var(--bd-between, 0) !important; margin-top: 0 !important; }
 .doc ul ul { list-style-type: circle; }
 .doc ol ol { list-style-type: arabic-indic; }
-/* the list styles (editor.js BULLETS / NUMBERS; docx-export.js has them for Word) */
+/* the list styles (editor.js BULLETS / NUMBERS; the bullets' marks are blocks-doc.js BULLET_MARKS, which Word gets too) */
 @counter-style harf-alpha { system: alphabetic; suffix: ". ";
   symbols: "أ" "ب" "ت" "ث" "ج" "ح" "خ" "د" "ذ" "ر" "ز" "س" "ش" "ص" "ض" "ط" "ظ" "ع" "غ" "ف" "ق" "ك" "ل" "م" "ن" "هـ" "و" "ي"; }
 @counter-style harf-paren { system: extends decimal; suffix: ") "; }

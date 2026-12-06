@@ -5,9 +5,9 @@
  * Works in the browser (window.DocxExport) and in Node (require) for testing.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.DocxExport = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./blocks-doc.js'));
+  else root.DocxExport = factory(root.BlocksDoc);
+})(typeof self !== 'undefined' ? self : this, function (BlocksDoc) {
   'use strict';
 
   var COMMENTS_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments';
@@ -171,7 +171,7 @@
       return { id: r.id, lvl: lvl };
     }
     var BULLETS = ['•', '◦', '▪'];
-    var BULLET_STYLE = { circle: '○', square: '■', diamond: '◆', arrow: '➢', check: '✓' };
+    var BULLET_STYLE = BlocksDoc.bulletMarks;
     var NUMBER_STYLE = { '': ['decimal', '.'], 'alpha-ar': ['arabicAlpha', '.'], paren: ['decimal', ')'],
       lower: ['lowerLetter', '.'], upper: ['upperLetter', '.'], roman: ['lowerRoman', '.'] };
     function numberingParts() {

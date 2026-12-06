@@ -36,6 +36,10 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
+  // a bulleted list's mark for each style (ls); the plain bullet is none. The editor's menu and the Word file use these;
+  // the page shows them by css/app.css (.doc ul[data-ls]).
+  var BULLET_MARKS = { circle: '○', square: '■', diamond: '◆', arrow: '➢', check: '✓' };
+
   // the editor stores the side (right / left); the model stores where the text starts, which depends on direction
   var TO_EDITOR = { start: 'right', center: 'center', end: 'left', justify: 'justify' };
   var FROM_EDITOR = { right: 'start', center: 'center', left: 'end', justify: 'justify' };
@@ -328,5 +332,5 @@
     return out;
   }
 
-  return { blocksToDoc: blocksToDoc, docToBlocks: docToBlocks, segsToInline: inline, startDir: startDir, segLists: segLists };
+  return { blocksToDoc: blocksToDoc, docToBlocks: docToBlocks, segsToInline: inline, startDir: startDir, segLists: segLists, bulletMarks: BULLET_MARKS };
 });
