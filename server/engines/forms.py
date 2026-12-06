@@ -9,7 +9,7 @@ a box, and its text comes back as a label.
 """
 from __future__ import annotations
 
-from .common import Line, Word, word_spans, words_to_segs
+from .common import Line, Word, around, frac, word_spans, words_to_segs
 
 MIN_BOXES = 4  # free-standing boxes that make a page a form; a letter with a framed stamp or two stays a letter
 
@@ -114,7 +114,7 @@ def form_blocks(lines: list[Line], boxes: list, low_conf: float, size: tuple[int
     groups: dict[int, list] = {}
     for k, b in enumerate(boxes):
         groups.setdefault(root(k), []).append(b)
-    items = [{"box": [min(b[0] for b in g), min(b[1] for b in g), max(b[2] for b in g), max(b[3] for b in g)],
+    items = [{"box": list(around(g)),
               "words": [], "marks": [], "lined": True} for g in groups.values()]
 
     def holder(x, y):
@@ -240,8 +240,7 @@ def form_blocks(lines: list[Line], boxes: list, low_conf: float, size: tuple[int
             by_line.setdefault(li, []).append(w)
         texts = [words_to_segs(ws, low_conf, size) for _, ws in sorted(by_line.items(), key=lambda kv: lines[kv[0]].y0)]
         for m in sorted(it["marks"], key=lambda m: m["box"][1]):
-            x0, y0, x1, y1 = m["box"]
-            texts.append([{"s": m["label"], "note": m["note"], "box": [round(x0 / W, 4), round(y0 / H, 4), round(x1 / W, 4), round(y1 / H, 4)]}])
+            texts.append([{"s": m["label"], "note": m["note"], "box": frac(m["box"], size)}])
         for k, t in enumerate(t for t in texts if t):
             if k:
                 out.append({"s": "\n"})
@@ -264,8 +263,7 @@ def form_blocks(lines: list[Line], boxes: list, low_conf: float, size: tuple[int
         rows[r0][a] = segs_of(it)
         spans[r0][a] = [c1 - c0, r1 - r0] if (c1 - c0, r1 - r0) != (1, 1) else None
         lined[r0][a] = it["lined"]
-        x0, y0, x1, y1 = it["box"]
-        places[r0][a] = [round(x0 / W, 4), round(y0 / H, 4), round(x1 / W, 4), round(y1 / H, 4)]
+        places[r0][a] = frac(it["box"], size)
     width = xs[-1] - xs[0]
     return [{"type": "table", "bold": False, "borderless": True, "form": True, "rows": rows,
              "colW": [round((xs[c + 1] - xs[c]) / width, 4) for c in reversed(range(C))],

@@ -9,7 +9,7 @@ from typing import Callable
 
 from . import direction as ltr_page
 from . import forms
-from .common import EngineError, each_box, in_language, lines_to_blocks, load_image, page_skew, seg_lists, unturn_box  # noqa: F401
+from .common import EngineError, each_box, frac, in_language, lines_to_blocks, load_image, page_skew, seg_lists, unturn_box  # noqa: F401
 from .emphasis import mark_bold, mark_styles
 from .lists import mark_list_items
 from .marks import split_marks
@@ -221,8 +221,7 @@ def read_spots(engine_id: str, image_bytes: bytes, boxes: list, *, rotation: int
         for sg in segs:  # a flag's spot is on the cut-out: put it back on the page
             if "box" in sg:
                 bx = sg["box"]
-                sg["box"] = [round((cx0 + bx[0] * (cx1 - cx0)) / W, 4), round((cy0 + bx[1] * (cy1 - cy0)) / H, 4),
-                             round((cx0 + bx[2] * (cx1 - cx0)) / W, 4), round((cy0 + bx[3] * (cy1 - cy0)) / H, 4)]
+                sg["box"] = frac((cx0 + bx[0] * (cx1 - cx0), cy0 + bx[1] * (cy1 - cy0), cx0 + bx[2] * (cx1 - cx0), cy0 + bx[3] * (cy1 - cy0)), page.size)
         merged: list[dict] = []
         for sg in segs:  # neighbouring plain text in one piece
             if merged and "note" not in sg and "note" not in merged[-1]:

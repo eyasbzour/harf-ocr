@@ -16,7 +16,7 @@ import statistics
 import numpy as np
 from PIL import Image
 
-from .common import Line
+from .common import Line, around
 from messages import doc
 
 LABELS = {"hand": doc("doc.handwrittenNote"), "sign": doc("doc.signature"), "stamp": doc("doc.stamp")}
@@ -90,19 +90,14 @@ def split_marks(lines: list[Line], colour: Image.Image, read_size: tuple[int, in
             keep.append(w)
         if run:
             marks.append({"words": run})
-        if len(keep) < len(ln.words):
-            ln.words = keep
-            boxes = [w.box for w in keep if w.box]
-            if boxes:
-                ln.x0, ln.y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
-                ln.x1, ln.y1 = max(b[2] for b in boxes), max(b[3] for b in boxes)
+        ln.keep(keep)
         if ln.words:
             kept.append(ln)
 
     out = []
     for m in marks:
         ws = m["words"]
-        box = (min(w.box[0] for w in ws), min(w.box[1] for w in ws), max(w.box[2] for w in ws), max(w.box[3] for w in ws))
+        box = around(w.box for w in ws)
         out.append({"text": " ".join(w.text for w in ws), "box": box})
 
     # coloured ink no word covers: a signature or stamp the reader skipped
