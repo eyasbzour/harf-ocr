@@ -36,6 +36,8 @@
   const SIDE_WRAPS = ['square', 'tight', 'through'], FREE_WRAPS = ['behind', 'front'];
   // a picture's border, as Word's Picture Border (blocks-doc.js border); the same lines go to Word (docx-export.js)
   const BORDERS = { single: '1px solid', thick: '3px solid', double: '4px double', dashed: '1.5px dashed', dotted: '2px dotted' };
+  // the place around several places on the photo ([x0, y0, x1, y1, ...] each, as fractions)
+  const around = (bs) => [Math.min(...bs.map((b) => b[0])), Math.min(...bs.map((b) => b[1])), Math.max(...bs.map((b) => b[2])), Math.max(...bs.map((b) => b[3]))];
   const picAttrs = (wide) => {
     const data = (name, num) => ({
       default: num ? 0 : null,
@@ -352,7 +354,7 @@
               });
               const lines = kept.length > 1 || (kept[0] && kept[0][5]) ? kept : null;
               const box = !kept.length ? null : kept.length === one.length ? was
-                : [Math.min(...kept.map((l) => l[0])), Math.min(...kept.map((l) => l[1])), Math.max(...kept.map((l) => l[2])), Math.max(...kept.map((l) => l[3]))];
+                : around(kept);
               if (box === was && JSON.stringify(lines) === JSON.stringify(ls)) return false;
               tr = tr || after.tr;
               tr.setNodeMarkup(at, null, Object.assign({}, blk.attrs, { box, lines }));
@@ -697,7 +699,7 @@
           for (last = first; last + 1 < ls.length && at(last + 1) < b; last++);
           const end = last + 1 < ls.length ? Math.max(at(last), at(last + 1) - 1) : size;  // not the space before the next line
           const pick = ls.slice(first, last + 1);
-          const box = [Math.min(...pick.map((l) => l[0])), Math.min(...pick.map((l) => l[1])), Math.max(...pick.map((l) => l[2])), Math.max(...pick.map((l) => l[3]))];
+          const box = around(pick);
           const line = part(box, at(first), end);
           if (line.text.trim()) out.line = Object.assign(line, { count: pick.length, lineH: height(pick) }, cut(pick));
         }
@@ -710,7 +712,7 @@
           const boxes = [];
           row.forEach((c) => { const f = c.firstChild; if (f && f.attrs.box) boxes.push(f.attrs.box); });
           if (out.para && boxes.length > 1) {
-            const box = [Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])), Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))];
+            const box = around(boxes);
             out.row = { box, from: $from.start(d), to: $from.end(d), text: st.doc.textBetween($from.start(d), $from.end(d), ' | ', ' '), lineH: box[3] - box[1], readOnly: true };
           }
           break;

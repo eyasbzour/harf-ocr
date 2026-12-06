@@ -1223,11 +1223,15 @@
   }
   function placeNote() {
     if (!noteMark) return;
-    const pop = $('notePop'), r = noteMark.getBoundingClientRect();
+    placeNear($('notePop'), noteMark.getBoundingClientRect(), 'left');
+  }
+  // a popup next to the text it is about (r, a screen rect): below it, or above when there is no room below; inside
+  // the window, its left side at r's (side 'left') or its right side at r's ('right'). A phone's sheet stays put.
+  function placeNear(pop, r, side) {
     if (asSheet(pop)) return;
-    const below = r.bottom + 8, fits = below + pop.offsetHeight < window.innerHeight - 10;
-    pop.style.top = Math.max(10, fits ? below : r.top - pop.offsetHeight - 8) + 'px';
-    pop.style.left = Math.max(10, Math.min(window.innerWidth - pop.offsetWidth - 10, r.left)) + 'px';
+    const w = pop.offsetWidth, h = pop.offsetHeight, below = r.bottom + 8, fits = below + h < window.innerHeight - 10;
+    pop.style.top = Math.max(10, fits ? below : r.top - h - 8) + 'px';
+    pop.style.left = Math.max(10, Math.min(window.innerWidth - w - 10, side === 'left' ? r.left : r.right - w)) + 'px';
   }
   function setNoteEditing(on) { $('noteText').classList.toggle('hidden', !on); }
   function showSuggestion(s) {
@@ -1373,12 +1377,7 @@
   function placeLine() {
     if (!lineAt || !pe) return;
     const t = lineAt.t, near = t.line || t.para;  // next to the line that was clicked, also for its paragraph
-    const r = near ? pe.rectOf(near.from, near.to) : pe.rectOf(t.at, t.at);
-    const pop = $('linePop'), w = pop.offsetWidth, h = pop.offsetHeight;
-    if (asSheet(pop)) return;
-    const below = r.bottom + 8, fits = below + h < window.innerHeight - 10;
-    pop.style.top = Math.max(10, fits ? below : r.top - h - 8) + 'px';
-    pop.style.left = Math.max(10, Math.min(window.innerWidth - w - 10, r.right - w)) + 'px';
+    placeNear($('linePop'), near ? pe.rectOf(near.from, near.to) : pe.rectOf(t.at, t.at), 'right');
   }
   async function rereadLine() {
     const at = lineAt; if (!at) return;
@@ -1439,10 +1438,7 @@
       if (!s || !src || crop.classList.contains('hidden')) return null;
       const k = part || { x0: 0, y0: 0, x1: 1, y1: 1 };
       const sx = s.sx + k.x0 * s.sw, sy = s.sy + k.y0 * s.sh, sw = (k.x1 - k.x0) * s.sw, sh = (k.y1 - k.y0) * s.sh;
-      const f = Math.min(1, 3000 / Math.max(sw, sh)), c = document.createElement('canvas');
-      c.width = Math.max(1, Math.round(sw * f)); c.height = Math.max(1, Math.round(sh * f));
-      c.getContext('2d').drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
-      return { canvas: c, wFrac: sw / src.width };
+      return { canvas: cutPart(src, sx, sy, sw, sh), wFrac: sw / src.width };
     };
     $(ids.insert).onclick = async () => {
       const c = cut(); if (!c) return;
@@ -1450,11 +1446,7 @@
       try { await insertFigure(blob, c.wFrac); done(); ws.flush(); ws.changed(); } catch (e) { toast(e.message, true); }
     };
     $(ids.copy).onclick = () => {
-      const c = cut(); if (!c) return;
-      if (!navigator.clipboard || !window.ClipboardItem) { toast(tx('app.browserDoesntAllowCopyingPictures'), true); return; }
-      const png = new Promise((res) => c.canvas.toBlob(res, 'image/png'));  // made with the click (Safari)
-      navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
-        .then(() => toast(tx('app.partCopiedPasteIntoText')), () => toast(tx('app.couldntCopy'), true));
+      const c = cut(); if (c) copyPicture(Promise.resolve(c.canvas));
     };
     // no toast for the hint (its title has it): on a phone a toast would sit over the sheet's buttons
     pickBtn.onclick = () => setPicking(!picking());
@@ -1622,15 +1614,21 @@
     const p = ws.page;
     const full = window.ImageEditor._render(await createImageBitmap($('photoImg')), { rot90: p.rotation || 0, fine: 0, bright: 100, contrast: 100, gray: false });
     const sx = sel.x0 * full.width, sy = sel.y0 * full.height, sw = (sel.x1 - sel.x0) * full.width, sh = (sel.y1 - sel.y0) * full.height;
+    return cutPart(full, sx, sy, sw, sh);
+  }
+  function copySel() { copyPicture(cutSel()); }
+  // a part of a picture (src: a canvas or bitmap; the part in its pixels), at most 3000 pixels on its long side
+  function cutPart(src, sx, sy, sw, sh) {
     const k = Math.min(1, 3000 / Math.max(sw, sh)), c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(sw * k)); c.height = Math.max(1, Math.round(sh * k));
-    c.getContext('2d').drawImage(full, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    c.getContext('2d').drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
     return c;
   }
-  function copySel() {
+  // a picture onto the clipboard (canvas: a promise of a canvas). The item is made now, with the click, and filled
+  // when the picture is ready (Safari needs it that way).
+  function copyPicture(canvas) {
     if (!navigator.clipboard || !window.ClipboardItem) { toast(tx('app.browserDoesntAllowCopyingPictures'), true); return; }
-    // the item is made now, with the click, and filled when the picture is ready (Safari needs it that way)
-    const png = cutSel().then((c) => new Promise((res) => c.toBlob(res, 'image/png')));
+    const png = canvas.then((c) => new Promise((res) => c.toBlob(res, 'image/png')));
     navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
       .then(() => toast(tx('app.partCopiedPasteIntoText')), () => toast(tx('app.couldntCopy'), true));
   }
