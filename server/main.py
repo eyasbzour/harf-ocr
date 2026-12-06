@@ -296,6 +296,17 @@ def list_engines(request: Request):
     return {"engines": out, "claudeModels": CLAUDE_MODELS, "lowConfidence": LOW_CONF}
 
 
+async def reading(fn, *args, **kw):
+    """A reader's work, one of OCR_SLOTS at a time, off the event loop: (result, None), or (None, the refusal)."""
+    async with OCR_SLOTS:
+        try:
+            return await run_in_threadpool(fn, *args, **kw), None
+        except engines.EngineError as e:
+            return None, refuse(e, 422)
+        except Exception as e:  # never echo the key or the request body
+            return None, refuse(msg("server.unexpectedErrorWhileReading", error=type(e).__name__), 500)
+
+
 @app.post("/api/ocr")
 async def ocr(
     draft_id: str = Form(...),
@@ -314,18 +325,15 @@ async def ocr(
         cleanup = "clean"
     data = path.read_bytes()
     t0 = time.time()
-    async with OCR_SLOTS:
-        try:
-            blocks, lang = await run_in_threadpool(
-                engines.run, engine, data, rotation=rotation, cleanup=cleanup,
-                api_key=api_key or None, model=model or None,
-                skip_letterhead=skip_letterhead, low_conf=LOW_CONF,
-                langs=langs if langs in ("ara", "ara+eng") else "ara+eng",
-                direction=direction if direction in ("auto", "rtl", "ltr") else "auto")
-        except engines.EngineError as e:
-            return refuse(e, 422)
-        except Exception as e:  # never echo the key or the request body
-            return refuse(msg("server.unexpectedErrorWhileReading", error=type(e).__name__), 500)
+    read, refused = await reading(
+        engines.run, engine, data, rotation=rotation, cleanup=cleanup,
+        api_key=api_key or None, model=model or None,
+        skip_letterhead=skip_letterhead, low_conf=LOW_CONF,
+        langs=langs if langs in ("ara", "ara+eng") else "ara+eng",
+        direction=direction if direction in ("auto", "rtl", "ltr") else "auto")
+    if refused:
+        return refused
+    blocks, lang = read
     # lang: the document's language (its notes, "[Signature]"), kept with the page for reading its spots again
     return {"blocks": blocks, "lang": lang, "engine": engine, "seconds": round(time.time() - t0, 1)}
 
@@ -351,17 +359,13 @@ async def ocr_spots(
         return refuse(msg("server.invalidSpots"), 422)
     data = STORE.image(draft_id, image).read_bytes()
     t0 = time.time()
-    async with OCR_SLOTS:
-        try:
-            results = await run_in_threadpool(
-                engines.read_spots, engine, data, spots, rotation=rotation,
-                cleanup=cleanup if cleanup in ("none", "clean", "bw") else "clean", api_key=api_key or None,
-                model=model or None, low_conf=LOW_CONF, langs=langs if langs in ("ara", "ara+eng") else "ara+eng",
-                doc_lang=doc_lang if doc_lang in languages() else None)
-        except engines.EngineError as e:
-            return refuse(e, 422)
-        except Exception as e:  # never echo the key or the request body
-            return refuse(msg("server.unexpectedErrorWhileReading", error=type(e).__name__), 500)
+    results, refused = await reading(
+        engines.read_spots, engine, data, spots, rotation=rotation,
+        cleanup=cleanup if cleanup in ("none", "clean", "bw") else "clean", api_key=api_key or None,
+        model=model or None, low_conf=LOW_CONF, langs=langs if langs in ("ara", "ara+eng") else "ara+eng",
+        doc_lang=doc_lang if doc_lang in languages() else None)
+    if refused:
+        return refused
     return {"results": results, "engine": engine, "seconds": round(time.time() - t0, 1)}
 
 
