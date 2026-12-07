@@ -119,6 +119,9 @@
               <label class="field grow"><span data-i18n="ui.font"></span><input id="optFontName" list="fontNames" data-i18n-placeholder="ui.templateFont" autocomplete="off"></label>
               <label class="field"><span data-i18n="ui.sizePt"></span><input id="optFont" type="number" min="6" max="72" step="0.5" value="14" inputmode="decimal"></label>
             </div>
+            <label class="field"><span data-i18n="ui.pageSide"></span><select id="optOrient">
+              <option value="auto" data-i18n="ui.pageSideAuto"></option><option value="portrait" data-i18n="ui.portrait"></option><option value="landscape" data-i18n="ui.landscape"></option>
+            </select></label>
             <datalist id="fontNames">
               <option value="Simplified Arabic"></option><option value="Traditional Arabic"></option><option value="Sakkal Majalla"></option>
               <option value="Arial"></option><option value="Tahoma"></option><option value="Times New Roman"></option><option value="Calibri"></option>
@@ -526,7 +529,14 @@
       <svg class="i" aria-hidden="true"><use href="vendor/icons.svg#x"/></svg>
     </button>
   </div>
-  <canvas id="noteCrop" class="note-crop hidden" role="img" data-i18n-aria-label="ui.spotPagePhoto"></canvas>
+  <div class="line-crop hidden"><div class="line-shot"><canvas id="noteCrop" class="hidden" role="img" data-i18n-aria-label="ui.spotPagePhoto"></canvas><span class="line-box hidden" id="noteBox"></span></div></div>
+  <div class="line-pick hidden" id="notePick" role="toolbar" data-i18n-aria-label="ui.photoShown">
+    <button class="btn ghost small" id="notePickPart" type="button" aria-pressed="false" data-i18n-title="ui.dragPhotoAroundPartNeed">
+      <svg class="i" aria-hidden="true"><use href="vendor/icons.svg#selection"/></svg><span data-i18n="ui.select"></span>
+    </button>
+    <button class="btn ghost small" id="notePickCopy" type="button"><svg class="i" aria-hidden="true"><use href="vendor/icons.svg#copy"/></svg><span data-i18n="ui.copy"></span></button>
+    <button class="btn ghost small pick-insert" id="notePickInsert" type="button"><svg class="i" aria-hidden="true"><use href="vendor/icons.svg#images"/></svg><span data-i18n="photoEditor.insertText"></span></button>
+  </div>
   <label class="field"><span data-i18n="editor.groupText"></span><input id="noteWord" dir="rtl" autocomplete="off" spellcheck="false"></label>
   <div class="note-reread" id="noteReread">
     <select id="noteEngine" data-i18n-aria-label="ui.reader"></select>
@@ -567,7 +577,7 @@
         <svg class="i" aria-hidden="true"><use href="vendor/icons.svg#selection"/></svg><span data-i18n="ui.select"></span>
       </button>
       <button class="btn ghost small" id="linePickCopy" type="button"><svg class="i" aria-hidden="true"><use href="vendor/icons.svg#copy"/></svg><span data-i18n="ui.copy"></span></button>
-      <button class="btn ghost small" id="linePickInsert" type="button"><svg class="i" aria-hidden="true"><use href="vendor/icons.svg#images"/></svg><span data-i18n="photoEditor.insertText"></span></button>
+      <button class="btn ghost small pick-insert" id="linePickInsert" type="button"><svg class="i" aria-hidden="true"><use href="vendor/icons.svg#images"/></svg><span data-i18n="photoEditor.insertText"></span></button>
     </div>
     <div class="note-reread">
       <select id="lineEngine" data-i18n-aria-label="ui.reader"></select>

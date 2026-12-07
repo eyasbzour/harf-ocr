@@ -36,6 +36,8 @@
   const SIDE_WRAPS = ['square', 'tight', 'through'], FREE_WRAPS = ['behind', 'front'];
   // a picture's border, as Word's Picture Border (blocks-doc.js border); the same lines go to Word (docx-export.js)
   const BORDERS = { single: '1px solid', thick: '3px solid', double: '4px double', dashed: '1.5px dashed', dotted: '2px dotted' };
+  // the place around several places on the photo ([x0, y0, x1, y1, ...] each, as fractions)
+  const around = (bs) => [Math.min(...bs.map((b) => b[0])), Math.min(...bs.map((b) => b[1])), Math.max(...bs.map((b) => b[2])), Math.max(...bs.map((b) => b[3]))];
   const picAttrs = (wide) => {
     const data = (name, num) => ({
       default: num ? 0 : null,
@@ -321,40 +323,43 @@
       return [new T.Plugin({
         appendTransaction(trs, before, after) {
           if (!trs.some((t) => t.docChanged)) return null;
-          const map = (pos) => trs.reduce((p, t) => t.mapping.map(p, -1), pos);
+          // where a place went: -1 keeps text typed right at a line's start in that line; +1 follows a line whose
+          // start Enter moved into the next paragraph
+          const map = (pos, side = -1) => trs.reduce((p, t) => t.mapping.map(p, side), pos);
           let tr = null;
-          // Enter in the middle of a paragraph copies its attributes to the second half (keepOnSplit only
-          // covers Enter at the end): the same place twice means a split, and only the first half keeps it
-          const seen = new Set();
-          after.doc.descendants((node, pos) => {
-            if (!node.isTextblock) return true;
-            const b = node.attrs.box;
-            if (b && seen.has(b)) {
-              tr = tr || after.tr;
-              tr.setNodeMarkup(pos, null, Object.assign({}, node.attrs, { box: null, lines: null }));
-            } else if (b) seen.add(b);
-            return false;
-          });
+          const done = new Set();
+          // Enter in the middle of a paragraph copies its attributes to the second half (keepOnSplit only covers
+          // Enter at the end): each half takes the photo lines its text came from. A line cut in two goes to both,
+          // marked as a part (a sixth item, 1): it shows on the photo, but reading it again reads the whole line, so
+          // it is only compared (readTarget). A one-line paragraph (a place, no lines) is treated as one such line.
           before.doc.descendants((node, pos) => {
             if (!node.isTextblock) return true;
-            const ls = node.attrs.lines;
-            if (!ls) return false;
-            const $n = after.doc.resolve(Math.min(map(pos + 1), after.doc.content.size));
-            const p = $n.parent;
-            if (p.attrs.lines !== ls) return false;  // that paragraph is gone, or already updated
-            const start = $n.start(), size = p.content.size;
-            const moved = ls.map((l) => l.slice(0, 4).concat(Math.max(0, map(pos + 1 + l[4]) - start)));
-            // lines whose text went away (deleted, or moved into the next paragraph by Enter) leave, and the
-            // paragraph's place shrinks to the lines it still has
-            const kept = moved.filter((l, k) => k === 0 || l[4] < size);
-            if (kept.length < moved.length) {
+            const { box: was, lines: ls } = node.attrs;
+            if (!was) return false;
+            const one = ls || [[...was, 0]];
+            const s = one.map((l) => map(pos + 1 + l[4])), sIn = one.map((l) => map(pos + 1 + l[4], 1));
+            const e = s.slice(1).concat(map(pos + 1 + node.content.size));
+            const end = Math.min(e[e.length - 1], after.doc.content.size);
+            after.doc.nodesBetween(Math.min(s[0], end), end, (blk, at) => {
+              if (!blk.isTextblock) return true;
+              // that paragraph, or a half of it; another one (joined to it by Backspace) keeps its own
+              if (blk.attrs.box !== was || done.has(at)) return false;
+              done.add(at);
+              const a = at + 1, b = a + blk.content.size;
+              const kept = [];
+              one.forEach((l, k) => {
+                if (sIn[k] >= b || e[k] <= a) return;  // none of its text is here (any more)
+                const part = l[5] || sIn[k] < a || e[k] > b;
+                kept.push(l.slice(0, 4).concat(Math.max(0, s[k] - a), part ? [1] : []));
+              });
+              const lines = kept.length > 1 || (kept[0] && kept[0][5]) ? kept : null;
+              const box = !kept.length ? null : kept.length === one.length ? was
+                : around(kept);
+              if (box === was && JSON.stringify(lines) === JSON.stringify(ls)) return false;
               tr = tr || after.tr;
-              const box = [Math.min(...kept.map((l) => l[0])), Math.min(...kept.map((l) => l[1])), Math.max(...kept.map((l) => l[2])), Math.max(...kept.map((l) => l[3]))];
-              tr.setNodeMarkup($n.before(), null, Object.assign({}, p.attrs, { box, lines: kept.length > 1 ? kept : null }));
-            } else if (moved.some((l, k) => l[4] !== ls[k][4])) {
-              tr = tr || after.tr;
-              tr.setNodeMarkup($n.before(), null, Object.assign({}, p.attrs, { lines: moved }));
-            }
+              tr.setNodeMarkup(at, null, Object.assign({}, blk.attrs, { box, lines }));
+              return false;
+            });
             return false;
           });
           return tr;
@@ -682,8 +687,10 @@
         const height = (pick) => pick.reduce((s, l) => s + l[3] - l[1], 0) / pick.length;  // one photo line's
         let ltr = false;
         for (let d = $from.depth; d > 0; d--) if ($from.node(d).attrs.dir === 'ltr') ltr = true;
+        // a line cut in two by Enter (its sixth item): shown, and its reading only compared (the whole line is read)
+        const cut = (pick) => (pick.some((l) => l[5]) ? { readOnly: 'cut' } : {});
         const out = { box: p.attrs.box || null, at: $from.pos, ltr, line: null,
-          para: p.attrs.box ? Object.assign(part(p.attrs.box, 0, size), { lineH: ls ? height(ls) : p.attrs.box[3] - p.attrs.box[1] }) : null };
+          para: p.attrs.box ? Object.assign(part(p.attrs.box, 0, size), { lineH: ls ? height(ls) : p.attrs.box[3] - p.attrs.box[1] }, cut(ls || [])) : null };
         if (ls && ls.length > 1) {
           const at = (k) => Math.min(size, ls[k][4]);
           const a = $from.parentOffset, b = empty || !$to.sameParent($from) ? a : $to.parentOffset;
@@ -692,9 +699,9 @@
           for (last = first; last + 1 < ls.length && at(last + 1) < b; last++);
           const end = last + 1 < ls.length ? Math.max(at(last), at(last + 1) - 1) : size;  // not the space before the next line
           const pick = ls.slice(first, last + 1);
-          const box = [Math.min(...pick.map((l) => l[0])), Math.min(...pick.map((l) => l[1])), Math.max(...pick.map((l) => l[2])), Math.max(...pick.map((l) => l[3]))];
+          const box = around(pick);
           const line = part(box, at(first), end);
-          if (line.text.trim()) out.line = Object.assign(line, { count: pick.length, lineH: height(pick) });
+          if (line.text.trim()) out.line = Object.assign(line, { count: pick.length, lineH: height(pick) }, cut(pick));
         }
         // in a table the paragraph is a cell, and its whole row can be shown and read too (not replaced:
         // one reading of a row does not say which words go in which cell)
@@ -705,7 +712,7 @@
           const boxes = [];
           row.forEach((c) => { const f = c.firstChild; if (f && f.attrs.box) boxes.push(f.attrs.box); });
           if (out.para && boxes.length > 1) {
-            const box = [Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])), Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))];
+            const box = around(boxes);
             out.row = { box, from: $from.start(d), to: $from.end(d), text: st.doc.textBetween($from.start(d), $from.end(d), ' | ', ' '), lineH: box[3] - box[1], readOnly: true };
           }
           break;
@@ -929,7 +936,9 @@
     };
 
     // Word's bullet and numbering libraries in one menu: each tile shows three lines of the list
-    const BULLETS = [[null, '•', tx('editor.dot')], ['circle', '○', tx('editor.circle')], ['square', '■', tx('editor.square')], ['diamond', '◆', tx('editor.diamond')], ['arrow', '➢', tx('editor.arrow')], ['check', '✓', tx('editor.checkMark')]];
+    const M = window.BlocksDoc.bulletMarks;
+    const BULLETS = [[null, '•', tx('editor.dot')], ['circle', M.circle, tx('editor.circle')], ['square', M.square, tx('editor.square')],
+      ['diamond', M.diamond, tx('editor.diamond')], ['arrow', M.arrow, tx('editor.arrow')], ['check', M.check, tx('editor.checkMark')]];
     const NUMBERS = [[null, ['1.', '2.', '3.'], tx('editor.numbers')], ['hindi', ['١.', '٢.', '٣.'], tx('editor.easternArabicNumerals')], ['alpha-ar', ['أ.', 'ب.', 'ت.'], tx('editor.arabicLetters')],
       ['paren', ['1)', '2)', '3)'], tx('editor.numbersParenthesis')], ['lower', ['a.', 'b.', 'c.'], tx('editor.lowercaseLatinLetters')], ['upper', ['A.', 'B.', 'C.'], tx('editor.uppercaseLatinLetters')],
       ['roman', ['i.', 'ii.', 'iii.'], tx('editor.romanNumerals')]];

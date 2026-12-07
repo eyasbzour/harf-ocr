@@ -507,6 +507,7 @@ body.resizing iframe, body.resizing img { pointer-events: none; }
 .ls-mk { flex: none; min-width: 1.05rem; font-size: .68rem; line-height: 1; text-align: start; }
 .ls-bar { flex: 1; height: 2px; border-radius: 1px; background: var(--line-strong); }
 .sheet { max-width: 46rem; margin: 0 auto; min-height: 100%; background: var(--sheet); border-radius: 3px; box-shadow: var(--shadow-page); padding: 2.5rem 2.75rem 3rem; }
+.sheet.landscape { max-width: 65rem; }  /* an A4 page turned: 46rem across its short side, 297/210 of it across its long one */
 .empty-hint { color: var(--muted); text-align: center; padding: 3rem 1rem; max-width: 30rem; margin: 0 auto; line-height: 2; }
 
 /* the document: one editable area, like a page in Word */
@@ -522,7 +523,7 @@ body.resizing iframe, body.resizing img { pointer-events: none; }
 .doc .bd-join { border-top: var(--bd-between, 0) !important; margin-top: 0 !important; }
 .doc ul ul { list-style-type: circle; }
 .doc ol ol { list-style-type: arabic-indic; }
-/* the list styles (editor.js BULLETS / NUMBERS; docx-export.js has them for Word) */
+/* the list styles (editor.js BULLETS / NUMBERS; the bullets' marks are blocks-doc.js BULLET_MARKS, which Word gets too) */
 @counter-style harf-alpha { system: alphabetic; suffix: ". ";
   symbols: "أ" "ب" "ت" "ث" "ج" "ح" "خ" "د" "ذ" "ر" "ز" "س" "ش" "ص" "ض" "ط" "ظ" "ع" "غ" "ف" "ق" "ك" "ل" "م" "ن" "هـ" "و" "ي"; }
 @counter-style harf-paren { system: extends decimal; suffix: ") "; }
@@ -548,6 +549,9 @@ body.resizing iframe, body.resizing img { pointer-events: none; }
 .doc table.borderless:not(.lineless):not(.form) td:last-child p { text-align: end; }
 .doc table.borderless:not(.lineless):not(.form) td:not(:first-child):not(:last-child) p { text-align: center; }
 /* a form (blocks-doc.js form): only its printed boxes have lines; the other cells show theirs faintly while editing */
+/* a form's columns take the photo's shares of the width (td data-w); TipTap's inline min-width (25px on the table for
+   each column, and on each col) would push a grid of many thin columns (digit cells) past the page */
+.doc table.form, .doc table.form col { min-width: 0 !important; }
 .doc table.form td { padding: .1rem .2rem; vertical-align: middle; font-size: var(--fs-sm); }
 .doc table.form td p { text-align: center; }
 .doc table.form.borderless td:not(.boxed) { border-color: transparent; }
@@ -677,7 +681,6 @@ fieldset > .btn { justify-self: start; }  /* a rare action, not a field: its own
 .note-status { display: flex; align-items: center; gap: .35rem; min-width: 0; font-size: var(--fs-xs); color: var(--muted); }
 .note-status > .i { color: var(--flag-strong); }
 .note-line { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.note-crop { display: block; width: 100%; height: auto; max-height: 8rem; object-fit: contain; background: var(--well); border-radius: var(--r-ctl); }
 /* a line or paragraph: wide enough to show a photo line at a readable size; a long one scrolls sideways */
 .line-pop { width: min(34rem, 92vw); }
 .line-pop .note-status > .i { color: var(--muted); }
@@ -692,7 +695,7 @@ fieldset > .btn { justify-self: start; }  /* a rare action, not a field: its own
 .line-box { position: absolute; border: 2px solid var(--accent); box-shadow: 0 0 0 100vmax oklch(18% 0.01 255 / .3); pointer-events: none; }
 .line-crop.picking { overflow: hidden; }  /* the drag draws, it does not scroll */
 .line-pick { display: flex; flex-wrap: wrap; gap: .3rem; }
-.line-pick #linePickInsert { margin-inline-start: auto; }
+.line-pick .pick-insert { margin-inline-start: auto; }
 .line-pick [aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 .line-why { margin: 0; font-size: var(--fs-sm); line-height: 1.7; color: var(--muted); }
 #noteWord { font-size: var(--fs-md); font-weight: 600; }

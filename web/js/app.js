@@ -702,7 +702,7 @@
       fd.append('fit', '1');  // a sheet photographed on a desk: cut out and flattened, the photo as taken kept (sheet.py)
       try {
         const r = await api(`/api/drafts/${draft.id}/images`, { method: 'POST', body: fd });
-        const page = { id: uid(), image: r.name, file: it.file, fileTime: it.fileTime, rotation: 0, blocks: null, versions: [] };
+        const page = { id: uid(), image: r.name, size: [r.width, r.height], file: it.file, fileTime: it.fileTime, rotation: 0, blocks: null, versions: [] };
         if (r.original) { Object.assign(page, { original: r.original, edited: true }); cut++; }  // Restore original undoes it
         ws.addPages([page]);
         added++; renderPages();
@@ -751,11 +751,11 @@
         const fd = new FormData(); fd.append('file', blob, (p.file || 'page') + '-edited.jpg');
         const r = await api(`/api/drafts/${draft.id}/images`, { method: 'POST', body: fd });
         if (!p.original) p.original = p.image;
-        p.image = r.name; p.rotation = 0; p.edited = true;
+        p.image = r.name; p.size = [r.width, r.height]; p.rotation = 0; p.edited = true;
         afterImageChange(i);
       },
       onRestore: async () => {
-        p.image = p.original; delete p.original; p.rotation = 0; p.edited = false;
+        p.image = p.original; delete p.original; delete p.size; p.rotation = 0; p.edited = false;  // size: when it shows
         afterImageChange(i);
       }
     });
@@ -803,8 +803,20 @@
     renderEditor(); fillVersions(); updateReadState();
   }
 
+  // a page's side, in the editor and in Word: the document option (optOrient), whose 'auto' follows the photo as it is
+  // turned. p.size is the photo's [width, height], from the upload, or from the photo once shown (older drafts)
+  function pageSide(p) {
+    const o = $('optOrient').value;
+    if (o === 'portrait' || o === 'landscape') return o;
+    const s = p && p.size;
+    if (!s) return 'portrait';
+    return ((p.rotation || 0) % 180 ? s[1] > s[0] : s[0] > s[1]) ? 'landscape' : 'portrait';
+  }
+  const showSide = () => $('editor').classList.toggle('landscape', !!ws.page && pageSide(ws.page) === 'landscape');
+
   function applyPhotoTransform() {
     const p = ws.page; if (!p) return;
+    showSide();
     const img = $('photoImg'), z = $('zoom').value / 100, rot = p.rotation || 0;
     const frame = $('photoFrame');
     $('zoomVal').textContent = $('zoom').value + '%';
@@ -817,7 +829,10 @@
       const h = img.naturalHeight * base * z, w = img.naturalWidth * base * z;
       img.style.margin = rot % 180 ? `${(w - h) / 2}px auto` : '0 auto';
     };
-    const fitted = () => { fit(); frame.classList.toggle('can-pan', frame.scrollWidth > frame.clientWidth + 1 || frame.scrollHeight > frame.clientHeight + 1); placeSel(); };
+    const fitted = () => {
+      if (!p.size && img.naturalWidth) { p.size = [img.naturalWidth, img.naturalHeight]; showSide(); }
+      fit(); frame.classList.toggle('can-pan', frame.scrollWidth > frame.clientWidth + 1 || frame.scrollHeight > frame.clientHeight + 1); placeSel();
+    };
     if (img.complete && img.naturalWidth) fitted(); else img.onload = fitted;
   }
 
@@ -828,8 +843,10 @@
     const sel = $('engineSel');
     const groups = { free: el('optgroup', { label: tx('app.freeServer') }), ai: el('optgroup', { label: tx('app.aiNeedsKey') }) };
     for (const e of ENGINES) {
-      groups[e.group].append(el('option', { value: e.id, disabled: !e.available && !e.installable, title: e.reason || '' },
-        e.available ? e.label : e.installable ? tx('app.readerNeedsDownload', { name: e.label }) : tx('app.readerNotAvailable', { name: e.label })));
+      // a reader that cannot read here stays in the list when the server says why: picking it says so (engineSel)
+      groups[e.group].append(el('option', { value: e.id, disabled: !e.available && !e.installable && !e.reason, title: e.reason || '' },
+        e.available ? e.label : e.installable ? tx('app.readerNeedsDownload', { name: e.label })
+          : e.reason ? tx('app.readerNotAvailableWhy', { name: e.label }) : tx('app.readerNotAvailable', { name: e.label })));
     }
     sel.replaceChildren(groups.free, groups.ai);
     const saved = store.get('engine');
@@ -1206,11 +1223,15 @@
   }
   function placeNote() {
     if (!noteMark) return;
-    const pop = $('notePop'), r = noteMark.getBoundingClientRect();
+    placeNear($('notePop'), noteMark.getBoundingClientRect(), 'left');
+  }
+  // a popup next to the text it is about (r, a screen rect): below it, or above when there is no room below; inside
+  // the window, its left side at r's (side 'left') or its right side at r's ('right'). A phone's sheet stays put.
+  function placeNear(pop, r, side) {
     if (asSheet(pop)) return;
-    const below = r.bottom + 8, fits = below + pop.offsetHeight < window.innerHeight - 10;
-    pop.style.top = Math.max(10, fits ? below : r.top - pop.offsetHeight - 8) + 'px';
-    pop.style.left = Math.max(10, Math.min(window.innerWidth - pop.offsetWidth - 10, r.left)) + 'px';
+    const w = pop.offsetWidth, h = pop.offsetHeight, below = r.bottom + 8, fits = below + h < window.innerHeight - 10;
+    pop.style.top = Math.max(10, fits ? below : r.top - h - 8) + 'px';
+    pop.style.left = Math.max(10, Math.min(window.innerWidth - w - 10, side === 'left' ? r.left : r.right - w)) + 'px';
   }
   function setNoteEditing(on) { $('noteText').classList.toggle('hidden', !on); }
   function showSuggestion(s) {
@@ -1232,6 +1253,7 @@
     $('noteReadBtn').disabled = false;
   }
   function closeNote() {
+    notePick.reset();
     slideOut($('notePop'), () => $('notePop').classList.add('hidden'));
     if (noteMark) noteMark.classList.remove('focus');
     noteMark = null;
@@ -1274,12 +1296,20 @@
       cv.width = Math.round(Math.min(640, sw * 2)); cv.height = Math.round(cv.width * sh / sw);
     }
     cv.getContext('2d').drawImage(src, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
-    cv.shown = { sx, sy, sw, sh };  // what part of the read photo it shows (lineCut)
+    cv.shown = { sx, sy, sw, sh };  // what part of the read photo it shows (cropPicker)
     cv.classList.remove('hidden');
     return true;
   }
+  // the flagged spot on the photo, sized as the line panel's (one line about 2.6rem), with its Select, Copy and Insert
   async function showCrop(mark) {
-    if (await drawCrop($('noteCrop'), markBox(mark), () => noteMark === mark)) placeNote();
+    const box = markBox(mark), wrap = $('noteCrop').closest('.line-crop');
+    notePick.reset();
+    wrap.classList.remove('hidden');  // its width sizes the picture
+    const ok = await drawCrop($('noteCrop'), box, () => noteMark === mark, box && box[3] - box[1]);
+    if (noteMark !== mark) return;
+    wrap.classList.toggle('hidden', !ok); $('notePick').classList.toggle('hidden', !ok);
+    wrap.scrollLeft = 0; wrap.scrollTop = 0;
+    placeNote();
   }
 
   // ------------------------------------------------------------------ a line or paragraph of the text
@@ -1332,7 +1362,7 @@
     const wrap = $('lineCrop').closest('.line-crop');
     wrap.dir = at.t.ltr ? 'ltr' : 'rtl';  // scrolled to where the line starts
     wrap.classList.remove('hidden');      // its width sizes the picture
-    clearLinePart();
+    linePick.clear();
     drawCrop($('lineCrop'), tg.box, () => lineAt === at && at.t[at.which] === tg, tg.lineH).then((ok) => {
       wrap.classList.toggle('hidden', !ok); $('linePick').classList.toggle('hidden', !ok);
       wrap.scrollLeft = 0; wrap.scrollTop = 0;
@@ -1347,12 +1377,7 @@
   function placeLine() {
     if (!lineAt || !pe) return;
     const t = lineAt.t, near = t.line || t.para;  // next to the line that was clicked, also for its paragraph
-    const r = near ? pe.rectOf(near.from, near.to) : pe.rectOf(t.at, t.at);
-    const pop = $('linePop'), w = pop.offsetWidth, h = pop.offsetHeight;
-    if (asSheet(pop)) return;
-    const below = r.bottom + 8, fits = below + h < window.innerHeight - 10;
-    pop.style.top = Math.max(10, fits ? below : r.top - h - 8) + 'px';
-    pop.style.left = Math.max(10, Math.min(window.innerWidth - w - 10, r.right - w)) + 'px';
+    placeNear($('linePop'), near ? pe.rectOf(near.from, near.to) : pe.rectOf(t.at, t.at), 'right');
   }
   async function rereadLine() {
     const at = lineAt; if (!at) return;
@@ -1368,7 +1393,10 @@
       const reader = engineLabel(engine);
       $('lineText').textContent = !at.result.text ? tx('app.foundNoTextHere', { reader })
         : same ? tx('app.readerSameText', { reader, text: at.result.text }) : tx('app.readerQuote', { reader, text: at.result.text });
-      if (tg.readOnly && at.result.text) $('lineText').textContent = tx('app.rowsReadingOnlyComparingRead', { reading: $('lineText').textContent });
+      if (tg.readOnly && at.result.text) {
+        const reading = $('lineText').textContent;
+        $('lineText').textContent = tg.readOnly === 'cut' ? tx('app.cutLineOnlyComparing', { reading }) : tx('app.rowsReadingOnlyComparingRead', { reading });
+      }
       $('lineUse').textContent = at.which === 'para' ? (at.t.cell ? tx('app.replaceCell') : tx('app.replaceParagraph')) : tg.count > 1 ? tx('app.replaceLines') : tx('app.replaceLine');
       $('lineUse').classList.toggle('hidden', !!tg.readOnly);
       $('lineUse').disabled = !at.result.text || same;
@@ -1387,73 +1415,68 @@
     closeLine(); ws.flush(); renderFlags(); renderPages(); ws.changed();
     pe.focus();
   }
-  // the preview as a picture in the text: the part dragged around while تحديد is on, or all of it. The part is
-  // kept as fractions of the preview, and cut from the read photo at its full resolution.
-  let linePart = null;  // { x0, y0, x1, y1 }
-  function setLinePicking(on) {
-    $('linePickPart').setAttribute('aria-pressed', String(on));
-    $('lineCrop').closest('.line-crop').classList.toggle('picking', on);
-    if (!on) clearLinePart();
-  }
-  function clearLinePart() { linePart = null; $('lineBox').classList.add('hidden'); }
-  function placeLinePart() {
-    const cv = $('lineCrop'), b = $('lineBox'), w = cv.offsetWidth, h = cv.offsetHeight;
-    Object.assign(b.style, { left: cv.offsetLeft + linePart.x0 * w + 'px', top: cv.offsetTop + linePart.y0 * h + 'px', width: (linePart.x1 - linePart.x0) * w + 'px', height: (linePart.y1 - linePart.y0) * h + 'px' });
-    b.classList.remove('hidden');
-  }
-  function lineCut() {
-    const cv = $('lineCrop'), s = cv.shown, src = cropSrc.canvas;
-    if (!s || !src || cv.classList.contains('hidden')) return null;
-    const k = linePart || { x0: 0, y0: 0, x1: 1, y1: 1 };
-    const sx = s.sx + k.x0 * s.sw, sy = s.sy + k.y0 * s.sh, sw = (k.x1 - k.x0) * s.sw, sh = (k.y1 - k.y0) * s.sh;
-    const f = Math.min(1, 3000 / Math.max(sw, sh)), c = document.createElement('canvas');
-    c.width = Math.max(1, Math.round(sw * f)); c.height = Math.max(1, Math.round(sh * f));
-    c.getContext('2d').drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
-    return { canvas: c, wFrac: sw / src.width };
-  }
-  async function insertLinePart() {
-    const cut = lineCut(); if (!cut) return;
-    const blob = await new Promise((res) => cut.canvas.toBlob(res, 'image/jpeg', 0.92));
-    try { await insertFigure(blob, cut.wFrac); closeLine(); ws.flush(); ws.changed(); } catch (e) { toast(e.message, true); }
-  }
-  function copyLinePart() {
-    const cut = lineCut(); if (!cut) return;
-    if (!navigator.clipboard || !window.ClipboardItem) { toast(tx('app.browserDoesntAllowCopyingPictures'), true); return; }
-    const png = new Promise((res) => cut.canvas.toBlob(res, 'image/png'));  // made with the click (Safari)
-    navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
-      .then(() => toast(tx('app.partCopiedPasteIntoText')), () => toast(tx('app.couldntCopy'), true));
-  }
-  function initLinePick() {
+  // Select, Copy and Insert on a popup's crop of the photo (the line panel's and a flagged spot's): the part dragged
+  // around while Select is on, or all of it, as a picture. The part is kept as fractions of the crop, and cut from
+  // the read photo at its full resolution. ids: { crop, box, pick, copy, insert }; done(): closes the popup.
+  function cropPicker(ids, done) {
+    const crop = $(ids.crop), box = $(ids.box), pickBtn = $(ids.pick), shot = crop.parentElement;
+    let part = null;  // { x0, y0, x1, y1 }
+    const picking = () => pickBtn.getAttribute('aria-pressed') === 'true';
+    const clear = () => { part = null; box.classList.add('hidden'); };
+    const setPicking = (on) => {
+      pickBtn.setAttribute('aria-pressed', String(on));
+      crop.closest('.line-crop').classList.toggle('picking', on);
+      if (!on) clear();
+    };
+    const place = () => {
+      const w = crop.offsetWidth, h = crop.offsetHeight;
+      Object.assign(box.style, { left: crop.offsetLeft + part.x0 * w + 'px', top: crop.offsetTop + part.y0 * h + 'px', width: (part.x1 - part.x0) * w + 'px', height: (part.y1 - part.y0) * h + 'px' });
+      box.classList.remove('hidden');
+    };
+    const cut = () => {
+      const s = crop.shown, src = cropSrc.canvas;
+      if (!s || !src || crop.classList.contains('hidden')) return null;
+      const k = part || { x0: 0, y0: 0, x1: 1, y1: 1 };
+      const sx = s.sx + k.x0 * s.sw, sy = s.sy + k.y0 * s.sh, sw = (k.x1 - k.x0) * s.sw, sh = (k.y1 - k.y0) * s.sh;
+      return { canvas: cutPart(src, sx, sy, sw, sh), wFrac: sw / src.width };
+    };
+    $(ids.insert).onclick = async () => {
+      const c = cut(); if (!c) return;
+      const blob = await new Promise((res) => c.canvas.toBlob(res, 'image/jpeg', 0.92));
+      try { await insertFigure(blob, c.wFrac); done(); ws.flush(); ws.changed(); } catch (e) { toast(e.message, true); }
+    };
+    $(ids.copy).onclick = () => {
+      const c = cut(); if (c) copyPicture(Promise.resolve(c.canvas));
+    };
     // no toast for the hint (its title has it): on a phone a toast would sit over the sheet's buttons
-    $('linePickPart').onclick = () => setLinePicking($('linePickPart').getAttribute('aria-pressed') !== 'true');
-    $('linePickInsert').onclick = insertLinePart;
-    $('linePickCopy').onclick = copyLinePart;
-    const shot = $('lineCrop').parentElement;
+    pickBtn.onclick = () => setPicking(!picking());
     // a finger drawing the box is only that: the browser starts no gesture of its own (which would swallow the
     // next tap, on Insert)
-    shot.addEventListener('touchmove', (e) => { if ($('linePickPart').getAttribute('aria-pressed') === 'true') e.preventDefault(); }, { passive: false });
+    shot.addEventListener('touchmove', (e) => { if (picking()) e.preventDefault(); }, { passive: false });
     shot.addEventListener('pointerdown', (e) => {
-      if ($('linePickPart').getAttribute('aria-pressed') !== 'true' || e.button !== 0) return;
-      const r = $('lineCrop').getBoundingClientRect();
+      if (!picking() || e.button !== 0) return;
+      const r = crop.getBoundingClientRect();
       if (!r.width) return;
       e.preventDefault(); shot.setPointerCapture(e.pointerId);
       const fx = (ev) => Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), fy = (ev) => Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height));
       const x = fx(e), y = fy(e), drag = new AbortController();
-      linePart = { x0: x, y0: y, x1: x, y1: y };
+      part = { x0: x, y0: y, x1: x, y1: y };
       shot.addEventListener('pointermove', (ev) => {
-        linePart = { x0: Math.min(x, fx(ev)), x1: Math.max(x, fx(ev)), y0: Math.min(y, fy(ev)), y1: Math.max(y, fy(ev)) };
-        placeLinePart();
+        part = { x0: Math.min(x, fx(ev)), x1: Math.max(x, fx(ev)), y0: Math.min(y, fy(ev)), y1: Math.max(y, fy(ev)) };
+        place();
       }, { signal: drag.signal });
       const up = () => {
         drag.abort();
-        if ((linePart.x1 - linePart.x0) * r.width < 8 || (linePart.y1 - linePart.y0) * r.height < 8) clearLinePart();  // a click, not a drag
+        if ((part.x1 - part.x0) * r.width < 8 || (part.y1 - part.y0) * r.height < 8) clear();  // a click, not a drag
       };
       shot.addEventListener('pointerup', up, { signal: drag.signal }); shot.addEventListener('pointercancel', up, { signal: drag.signal });
     });
+    return { clear, reset: () => setPicking(false) };
   }
+  let linePick, notePick;  // the line panel's and the flagged spot's (cropPicker), from init
   function closeLine() {
     lineAt = null;
-    setLinePicking(false);
+    linePick.reset();
     slideOut($('linePop'), () => $('linePop').classList.add('hidden'));
   }
 
@@ -1591,15 +1614,21 @@
     const p = ws.page;
     const full = window.ImageEditor._render(await createImageBitmap($('photoImg')), { rot90: p.rotation || 0, fine: 0, bright: 100, contrast: 100, gray: false });
     const sx = sel.x0 * full.width, sy = sel.y0 * full.height, sw = (sel.x1 - sel.x0) * full.width, sh = (sel.y1 - sel.y0) * full.height;
+    return cutPart(full, sx, sy, sw, sh);
+  }
+  function copySel() { copyPicture(cutSel()); }
+  // a part of a picture (src: a canvas or bitmap; the part in its pixels), at most 3000 pixels on its long side
+  function cutPart(src, sx, sy, sw, sh) {
     const k = Math.min(1, 3000 / Math.max(sw, sh)), c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(sw * k)); c.height = Math.max(1, Math.round(sh * k));
-    c.getContext('2d').drawImage(full, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    c.getContext('2d').drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
     return c;
   }
-  function copySel() {
+  // a picture onto the clipboard (canvas: a promise of a canvas). The item is made now, with the click, and filled
+  // when the picture is ready (Safari needs it that way).
+  function copyPicture(canvas) {
     if (!navigator.clipboard || !window.ClipboardItem) { toast(tx('app.browserDoesntAllowCopyingPictures'), true); return; }
-    // the item is made now, with the click, and filled when the picture is ready (Safari needs it that way)
-    const png = cutSel().then((c) => new Promise((res) => c.toBlob(res, 'image/png')));
+    const png = canvas.then((c) => new Promise((res) => c.toBlob(res, 'image/png')));
     navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
       .then(() => toast(tx('app.partCopiedPasteIntoText')), () => toast(tx('app.couldntCopy'), true));
   }
@@ -1624,7 +1653,7 @@
     try {
       const fmt = $('formatSel').value || 'docx';
       const bytes = await (await fetch(`/api/templates/${tplId}/file`)).arrayBuffer();
-      const out = await window.DocxExport.build(bytes, { pages: draft.pages.map((p) => ({ blocks: p.blocks || [] })) }, {
+      const out = await window.DocxExport.build(bytes, { pages: draft.pages.map((p) => ({ blocks: p.blocks || [], landscape: pageSide(p) === 'landscape' })) }, {
         JSZip: window.JSZip, date: isoToDMY($('draftDate').value), author: settings.author || draft.owner || tx('app.reviewer'),
         highlight: $('optHighlight').checked, pageBreaks: $('optPageBreaks').checked, fontSize: docFontSize(),
         headingSize: docFontSize() + 2, fontName: $('optFontName').value.trim(),
@@ -1820,6 +1849,9 @@
     $('optFontName').value = store.get('fontName') || '';
     $('optFont').onchange = () => store.set('fontSize', $('optFont').value, true);
     $('optFontName').onchange = () => store.set('fontName', $('optFontName').value.trim(), true);
+    // the page's side, also remembered here: automatic follows each photo (pageSide)
+    $('optOrient').value = ['portrait', 'landscape'].includes(store.get('pageSide')) ? store.get('pageSide') : 'auto';
+    $('optOrient').onchange = () => { store.set('pageSide', $('optOrient').value, true); showSide(); };
 
     $('draftName').oninput = () => { draft.name = $('draftName').value; ws.changed(); };
     $('draftDate').onchange = () => { draft.date = $('draftDate').value; ws.changed(); };
@@ -1857,6 +1889,7 @@
     $('engineSel').onchange = () => {  // remember only a real pick, so a later change of default still reaches the user
       const picked = ENGINES.find((e) => e.id === $('engineSel').value);
       if (picked && !picked.available && picked.installable) { fillEngineSelect(); offerParts(picked.id); return; }
+      if (picked && !picked.available) { fillEngineSelect(); ask(picked.reason, { ok: tx('ui.close'), cancel: false }); return; }
       store.set('engine', $('engineSel').value, true);
       engineChanged();
     };
@@ -1949,7 +1982,8 @@
     window.addEventListener('resize', () => { placeForPhone(); if (!sheets()) { document.body.classList.remove('read-open'); closeSelSheet(false); } });
     initSelSheets();
     initSheetDrag();
-    initLinePick();
+    linePick = cropPicker({ crop: 'lineCrop', box: 'lineBox', pick: 'linePickPart', copy: 'linePickCopy', insert: 'linePickInsert' }, closeLine);
+    notePick = cropPicker({ crop: 'noteCrop', box: 'noteBox', pick: 'notePickPart', copy: 'notePickCopy', insert: 'notePickInsert' }, closeNote);
     $('btnReadSheet').onclick = () => setReadSheet(!document.body.classList.contains('read-open'));
     document.addEventListener('pointerup', (e) => { if (onDim(e)) closePops(e); });
 

@@ -16,7 +16,7 @@ const audit = (minTarget) => {
   const low = [], small = [], tiny = [];
   const seen = new Set();
   for (const n of document.querySelectorAll('body *')) {
-    if (!visible(n) || n.closest('svg, canvas, .photo-frame, .thumb, .note-crop, .fig')) continue;
+    if (!visible(n) || n.closest('svg, canvas, .photo-frame, .thumb, .line-crop, .fig')) continue;
     const own = [...n.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim());
     const s = getComputedStyle(n);
     if (own) {
